@@ -1,0 +1,143 @@
+// Coastal Vaibhava demo menu. Prices are SAMPLE values for the demo: replace with the real menu.
+// WhatsApp limits: list row title <= 24 chars, row description <= 72 chars, max 10 rows per list.
+const RESTAURANT = "Coastal Vaibhava";
+const TAGLINE = "Mangalorean seafood · Vijaya Bank Layout, Bengaluru";
+
+const CATEGORIES = {
+  veg: {
+    title: "Veg Menu", emoji: "🥬", back: "main",
+    dishes: [
+      ["Paneer Ghee Roast", 220, "Paneer in fiery Byadgi chilli and ghee masala"],
+      ["Mushroom Ghee Roast", 200, "Button mushrooms tossed in ghee roast masala"],
+      ["Gobi Manchurian", 160, "Crispy cauliflower in Indo-Chinese sauce"],
+      ["Veg Sukka", 150, "Mixed veg dry-cooked with coconut and spices"],
+      ["Veg Biryani", 180, "Fragrant rice layered with vegetables"],
+      ["Veg Meals", 140, "Rice, sambar, rasam, palya, curd and pickle"],
+      ["Neer Dosa (4 pcs)", 60, "Soft, thin rice crepes"],
+      ["Kadala Curry", 120, "Black chickpeas in roasted coconut gravy"],
+    ],
+  },
+  seafood: {
+    title: "Seafood", emoji: "🐟", back: "nonveg",
+    dishes: [
+      ["Prawns Ghee Roast", 380, "Signature Mangalorean ghee roast with prawns"],
+      ["Anjal Tawa Fry", 450, "Seer fish slice, masala-marinated, tawa fried"],
+      ["Pomfret Rava Fry", 420, "Whole pomfret, semolina-crusted and crisp"],
+      ["Bangude Pulimunchi", 280, "Mackerel in tangy, spicy tamarind gravy"],
+      ["Prawns Gassi", 340, "Prawns in coconut and red chilli curry"],
+      ["Crab Sukka", 400, "Crab cooked dry with coconut and spices"],
+      ["Squid Butter Garlic", 360, "Tender squid rings in butter garlic"],
+      ["Prawns Biryani", 360, "Biryani rice with masala prawns"],
+      ["Fish Biryani", 340, "Biryani rice with masala fish"],
+      ["Fish Curry Meals", 220, "Rice, fish curry, fish fry, sides"],
+    ],
+  },
+  chicken: {
+    title: "Chicken", emoji: "🍗", back: "nonveg",
+    dishes: [
+      ["Chicken Ghee Roast", 300, "Kundapur-style ghee roast, rich and spicy"],
+      ["Chicken Sukka", 260, "Dry chicken with roasted coconut masala"],
+      ["Kori Rotti", 280, "Chicken curry with crisp rice wafers"],
+      ["Chicken Gassi", 260, "Chicken in Mangalorean coconut curry"],
+      ["Pepper Chicken Dry", 270, "Black pepper and curry leaf chicken"],
+      ["Chilli Chicken", 240, "Indo-Chinese, dry or gravy"],
+      ["Chicken Kabab", 220, "Crispy fried chicken kabab"],
+      ["Chicken Biryani", 240, "Dum biryani with tender chicken"],
+    ],
+  },
+  mutton: {
+    title: "Mutton", emoji: "🐐", back: "nonveg",
+    dishes: [
+      ["Mutton Ghee Roast", 420, "Slow-cooked mutton in ghee roast masala"],
+      ["Mutton Sukka", 380, "Dry mutton with coconut and spices"],
+      ["Mutton Pepper Fry", 390, "Mutton tossed with crushed black pepper"],
+      ["Mutton Chops", 400, "Tender chops in thick masala"],
+      ["Mutton Biryani", 340, "Dum biryani with juicy mutton"],
+      ["Mutton Curry Meals", 280, "Rice, mutton curry and sides"],
+    ],
+  },
+};
+
+// Give every dish a short stable id: veg_0, seafood_3 ...
+for (const [key, cat] of Object.entries(CATEGORIES))
+  cat.dishes = cat.dishes.map(([name, price, desc], i) => ({ id: `${key}_${i}`, name, price, desc }));
+
+function findDish(id) {
+  const key = id.split("_")[0];
+  return CATEGORIES[key] && CATEGORIES[key].dishes.find((d) => d.id === id);
+}
+
+// ---- The flow. Each screen returns a platform-neutral message:
+// { text, buttons?: [{id,title}] (max 3), list?: {button, rows:[{id,title,description}]} }
+function screen(id) {
+  const [kind, arg, arg2] = id.split(":");
+  if (kind === "main" || !kind) return {
+    text: `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\nWhat would you like to have today?`,
+    buttons: [{ id: "veg", title: "🥬 Veg" }, { id: "nonveg", title: "🍗 Non-Veg" }, { id: "contact", title: "📞 Contact / Table" }],
+  };
+  if (kind === "nonveg") return {
+    text: "🍗 *Non-Veg Menu*\n\nChoose a category:",
+    buttons: [{ id: "seafood", title: "🐟 Seafood" }, { id: "chicken", title: "🍗 Chicken" }, { id: "mutton", title: "🐐 Mutton" }],
+  };
+  if (CATEGORIES[kind]) {
+    const cat = CATEGORIES[kind];
+    return {
+      text: `${cat.emoji} *${cat.title}*\n\nTap *View dishes* and pick one to see details.`,
+      list: { button: "View dishes", rows: cat.dishes.map((d) => ({ id: `dish:${d.id}`, title: d.name, description: `₹${d.price} · ${d.desc}` })) },
+    };
+  }
+  if (kind === "dish") {
+    const d = findDish(arg); if (!d) return screen("main");
+    const cat = CATEGORIES[arg.split("_")[0]];
+    return {
+      text: `${cat.emoji} *${d.name}*\n${d.desc}\n\n💰 Price: *₹${d.price}*`,
+      buttons: [{ id: `order:${d.id}`, title: "🛒 Order this" }, { id: arg.split("_")[0], title: `⬅️ More ${cat.title}`.slice(0, 20) }, { id: "main", title: "🏠 Main menu" }],
+    };
+  }
+  if (kind === "order") {
+    const d = findDish(arg); if (!d) return screen("main");
+    return {
+      text: `🛒 *${d.name}* · ₹${d.price}\n\nHow would you like it?`,
+      buttons: [{ id: `done:${d.id}:dine`, title: "🍽️ Dine-in" }, { id: `done:${d.id}:take`, title: "🥡 Takeaway" }, { id: `done:${d.id}:deliv`, title: "🛵 Delivery" }],
+    };
+  }
+  if (kind === "contact") return {
+    text: `📞 *${RESTAURANT}*\n📍 Vijaya Bank Layout, Bilekahalli, Bengaluru\n🕛 12 noon – 4 pm, 7 pm – 10:45 pm\n\nTo reserve a table, reply with your name, date, time and number of guests. Our team will call you back.`,
+    buttons: [{ id: "main", title: "🏠 Main menu" }],
+  };
+  return screen("main");
+}
+
+// ---- Order + payment messages (the server keeps the order state).
+const MODES = { dine: "Dine-in", take: "Takeaway", deliv: "Delivery" };
+function newOrder(dishId, modeKey, from, name) {
+  const d = findDish(dishId); if (!d) return null;
+  const id = "CV" + Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
+  return { id, from, name: name || "", dish: d.name, price: d.price, mode: MODES[modeKey] || "Dine-in",
+           status: "awaiting_payment", utr: "", created: new Date().toISOString() };
+}
+const orderMsg = {
+  pay: (o, upiId, payee) => ({
+    text: `💳 *Order #${o.id}*\n${o.dish} · ${o.mode}\n\n*Amount: ₹${o.price}*\n\nPay from any UPI app (GPay, PhonePe, Paytm) to:\nUPI ID: *${upiId}*\nName: ${payee}\n\nAfter paying, tap *✅ I've paid*.`,
+    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
+  }),
+  proof: (o) => ({ text: `🧾 Please send the *UPI reference number* (12-digit UTR) or a *screenshot* of the ₹${o.price} payment for order #${o.id}.` }),
+  waiting: (o) => ({ text: `🙏 Thank you! Your payment for order #${o.id} is being checked by the restaurant. You'll get a confirmation here in a few minutes.` }),
+  owner: (o) => ({
+    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}\n🧾 UTR: ${o.utr || "screenshot sent"}\n\nCheck your UPI app for ₹${o.price}, then accept or reject.`,
+    buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
+  }),
+  confirmed: (o) => ({
+    text: `✅ *Payment received. Order #${o.id} confirmed!*\n\n${o.dish} · ₹${o.price}\n${o.mode}` +
+      (o.mode === "Delivery" ? "\n\n📍 Please reply with your delivery address." : o.mode === "Takeaway" ? "\n\n🥡 Ready in about 20 minutes. Show this order number at the counter." : "\n\n🪑 Show this order number to our staff when you arrive.") +
+      `\n\nThank you for choosing ${RESTAURANT}! 🙏`,
+    buttons: [{ id: "main", title: "🏠 Order more" }],
+  }),
+  rejected: (o) => ({
+    text: `⚠️ We couldn't confirm the payment for order #${o.id}. If money was deducted, please reply here with the UTR number and our team will check.`,
+    buttons: [{ id: "main", title: "🏠 Main menu" }],
+  }),
+  cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
+};
+
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg };

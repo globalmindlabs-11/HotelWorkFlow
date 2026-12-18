@@ -1,0 +1,180 @@
+// Coastal Vaibhava WhatsApp menu bot (WhatsApp Cloud API webhook). Node 18+, no dependencies.
+// Flow: menu → dish → Dine-in/Takeaway/Delivery → UPI payment → customer sends UTR or screenshot
+//       → owner gets Accept/Reject on WhatsApp → Accept writes the order to Google Sheets.
+// Env vars: VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET (recommended),
+//           OWNER_NUMBER (e.g. 919876543210), UPI_ID, UPI_NAME, PUBLIC_URL (this server's https URL),
+//           SHEET_WEBHOOK_URL, SHEET_SECRET (from the Google Apps Script in SETUP.md)
+const http = require("http");
+const crypto = require("crypto");
+const { screen, newOrder, orderMsg } = require("./menu.js");
+
+const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
+        OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
+        PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "" } = process.env;
+const PORT = process.env.PORT || 3000;
+const GRAPH = "https://graph.facebook.com/v21.0";
+const owner = OWNER_NUMBER.replace(/\D/g, "");
+
+// Orders live in memory: fine for a demo. A restart clears unfinished orders (accepted ones are in the sheet).
+const orders = new Map();        // order id → order
+const awaitingProof = new Map(); // customer number → order id
+
+// ---------- WhatsApp sending ----------
+function toWhatsApp(to, s) {
+  const base = { messaging_product: "whatsapp", recipient_type: "individual", to };
+  if (s.list) return { ...base, type: "interactive", interactive: {
+    type: "list", body: { text: s.text },
+    action: { button: s.list.button, sections: [{ title: "Dishes", rows: s.list.rows }] } } };
+  if (s.buttons) return { ...base, type: "interactive", interactive: {
+    type: "button", body: { text: s.text },
+    action: { buttons: s.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
+  return { ...base, type: "text", text: { body: s.text } };
+}
+async function send(payload) {
+  const res = await fetch(`${GRAPH}/${PHONE_NUMBER_ID}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
+  if (!res.ok) console.error("Send failed:", payload.to, res.status, await res.text());
+  return res.ok;
+}
+const say = (to, s) => send(toWhatsApp(to, s));
+const payButton = (to, o) => send({ messaging_product: "whatsapp", to, type: "interactive", interactive: {
+  type: "cta_url", body: { text: `Tap below to open your UPI app with ₹${o.price} filled in.` },
+  action: { name: "cta_url", parameters: { display_text: `Pay ₹${o.price} via UPI`, url: `${PUBLIC_URL}/pay/${o.id}` } } } });
+
+// ---------- Google Sheets ----------
+async function saveToSheet(o) {
+  if (!SHEET_WEBHOOK_URL) { console.log("SHEET_WEBHOOK_URL not set; order not saved:", o.id); return false; }
+  try {
+    const res = await fetch(SHEET_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ secret: SHEET_SECRET, ...o }) });
+    const out = await res.text();
+    if (!res.ok || !out.includes("ok")) { console.error("Sheet failed:", res.status, out.slice(0, 200)); return false; }
+    return true;
+  } catch (e) { console.error("Sheet error:", e); return false; }
+}
+
+// ---------- Conversation ----------
+const GREETINGS = ["hi", "hii", "hello", "hey", "menu", "start", "hai"];
+const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "non-veg": "nonveg", "2": "nonveg",
+                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton" };
+
+async function handle(msg, name) {
+  const from = msg.from;
+  const tapped = msg.type === "interactive" ? (msg.interactive.button_reply || msg.interactive.list_reply || {}).id : null;
+  const text = msg.type === "text" ? msg.text.body.trim() : "";
+  const [kind, a, b] = (tapped || "").split(":");
+
+  // Owner taps Accept / Reject
+  if (owner && from === owner && (kind === "accept" || kind === "reject")) {
+    const o = orders.get(a);
+    if (!o) return say(owner, { text: `Order #${a} not found (the server may have restarted).` });
+    if (o.status !== "awaiting_owner") return say(owner, { text: `Order #${a} is already ${o.status}.` });
+    if (kind === "reject") {
+      o.status = "rejected";
+      await say(o.from, orderMsg.rejected(o));
+      return say(owner, { text: `❌ Order #${o.id} rejected. The customer was told.` });
+    }
+    o.status = "paid"; o.accepted = new Date().toISOString();
+    const saved = await saveToSheet(o);
+    await say(o.from, orderMsg.confirmed(o));
+    return say(owner, { text: saved ? `✅ Order #${o.id} accepted and added to the Google Sheet.` : `✅ Order #${o.id} accepted, but saving to the sheet FAILED. Please add it by hand.` });
+  }
+
+  // Customer picks Dine-in / Takeaway / Delivery → create order, ask for payment
+  if (kind === "done") {
+    const o = newOrder(a, b, from, name); if (!o) return say(from, screen("main"));
+    orders.set(o.id, o);
+    if (PUBLIC_URL) await payButton(from, o);
+    return say(from, orderMsg.pay(o, UPI_ID, UPI_NAME));
+  }
+  if (kind === "paid" || kind === "cancel") {
+    const o = orders.get(a);
+    if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
+    if (kind === "cancel") { o.status = "cancelled"; return say(from, orderMsg.cancelled(o)); }
+    o.status = "awaiting_proof"; awaitingProof.set(from, o.id);
+    return say(from, orderMsg.proof(o));
+  }
+
+  // Customer sends UTR or screenshot
+  const pendingId = awaitingProof.get(from);
+  if (pendingId && !tapped && !GREETINGS.includes(text.toLowerCase()) && (text || msg.type === "image")) {
+    const o = orders.get(pendingId); awaitingProof.delete(from);
+    o.status = "awaiting_owner";
+    o.utr = text || "";
+    await say(from, orderMsg.waiting(o));
+    if (!owner) return console.error("OWNER_NUMBER not set; order", o.id, "waits forever");
+    if (msg.type === "image") await send({ messaging_product: "whatsapp", to: owner, type: "image",
+      image: { id: msg.image.id, caption: `Payment screenshot for order #${o.id}` } });
+    const ok = await say(owner, orderMsg.owner(o));
+    if (!ok) console.error("Could not reach the owner. They must message this number once every 24 hours.");
+    return;
+  }
+
+  // Menu browsing
+  if (tapped) return say(from, screen(tapped));
+  const t = text.toLowerCase();
+  if (TYPED[t]) return say(from, screen(TYPED[t]));
+  if (GREETINGS.includes(t)) return say(from, screen("main"));
+  // Anything else (address, guest count) is left for staff to read in the chat.
+}
+
+// ---------- UPI pay page (opens the customer's UPI app) ----------
+function payPage(o) {
+  const upi = `upi://pay?pa=${encodeURIComponent(UPI_ID)}&pn=${encodeURIComponent(UPI_NAME)}&am=${o.price}.00&cu=INR&tn=${encodeURIComponent("Order " + o.id)}`;
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  return `<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Pay ₹${o.price}</title>
+<style>body{font:17px system-ui;text-align:center;padding:40px 20px;color:#111}a{display:inline-block;background:#0a7d4f;color:#fff;padding:16px 28px;border-radius:30px;text-decoration:none;font-weight:600;margin:20px 0}</style></head>
+<body><h2>Order #${esc(o.id)}</h2><p>${esc(o.dish)}<br><b>₹${o.price}</b></p><a href="${esc(upi)}">Open UPI app</a>
+<p>Or pay manually to UPI ID<br><b>${esc(UPI_ID)}</b></p><p>Then go back to WhatsApp and tap <b>I've paid</b>.</p>
+<script>setTimeout(()=>{location.href=${JSON.stringify(upi)}},300)</script></body></html>`;
+}
+
+// ---------- HTTP server ----------
+http.createServer((req, res) => {
+  const url = new URL(req.url, "http://x");
+
+  if (req.method === "GET" && url.pathname === "/webhook") {
+    const ok = url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === VERIFY_TOKEN;
+    res.writeHead(ok ? 200 : 403);
+    return res.end(ok ? url.searchParams.get("hub.challenge") : "Forbidden");
+  }
+
+  if (req.method === "GET" && url.pathname.startsWith("/pay/")) {
+    const o = orders.get(url.pathname.slice(5));
+    if (!o) { res.writeHead(404); return res.end("Order not found"); }
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    return res.end(payPage(o));
+  }
+
+  if (req.method === "POST" && url.pathname === "/webhook") {
+    let raw = "";
+    req.on("data", (c) => (raw += c));
+    req.on("end", async () => {
+      if (APP_SECRET) {
+        const sig = req.headers["x-hub-signature-256"] || "";
+        const expected = "sha256=" + crypto.createHmac("sha256", APP_SECRET).update(raw).digest("hex");
+        if (sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) {
+          res.writeHead(401); return res.end();
+        }
+      }
+      res.writeHead(200); res.end(); // acknowledge fast so Meta doesn't retry
+      try {
+        const body = JSON.parse(raw);
+        for (const entry of body.entry || [])
+          for (const change of entry.changes || []) {
+            const v = change.value || {};
+            for (const msg of v.messages || []) {
+              const name = (v.contacts || []).find((c) => c.wa_id === msg.from)?.profile?.name;
+              await handle(msg, name);
+            }
+          }
+      } catch (e) { console.error(e); }
+    });
+    return;
+  }
+
+  res.writeHead(200); res.end("Coastal Vaibhava bot is running");
+}).listen(PORT, () => console.log(`Listening on ${PORT}`));

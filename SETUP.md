@@ -1,0 +1,110 @@
+# Coastal Vaibhava WhatsApp menu bot: demo and setup guide
+
+## What the customer sees
+The customer says **Hi** and then just taps. No typing needed.
+
+```
+Hi
+└─ Welcome to Coastal Vaibhava       [🥬 Veg] [🍗 Non-Veg] [📞 Contact / Table]
+   ├─ 🥬 Veg ─────────── list: Paneer Ghee Roast, Mushroom Ghee Roast, Veg Biryani, Neer Dosa ...
+   ├─ 🍗 Non-Veg                     [🐟 Seafood] [🍗 Chicken] [🐐 Mutton]
+   │   ├─ 🐟 Seafood ─── list: Prawns Ghee Roast, Anjal Tawa Fry, Pomfret Rava Fry,
+   │   │                       Bangude Pulimunchi, Prawns Gassi, Crab Sukka, Prawns/Fish Biryani ...
+   │   ├─ 🍗 Chicken ─── list: Chicken Ghee Roast, Sukka, Kori Rotti, Gassi, Biryani ...
+   │   └─ 🐐 Mutton ──── list: Mutton Ghee Roast, Sukka, Pepper Fry, Chops, Biryani ...
+   └─ 📞 Contact / Table: address, timings, table booking
+Tap a dish → description + price     [🛒 Order this] [⬅️ More Seafood] [🏠 Main menu]
+Order this →                         [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery]
+Pick one → payment: [Pay ₹380 via UPI] opens GPay/PhonePe/Paytm with the amount filled in
+           (UPI ID also shown for paying by hand)            [✅ I've paid] [❌ Cancel order]
+I've paid → bot asks for the 12-digit UPI ref (UTR) or a screenshot
+Customer sends it → owner's WhatsApp gets the order          [✅ Accept] [❌ Reject]
+Accept → row added to the Google Sheet + customer gets "✅ Order #CV… confirmed"
+Reject → customer is told the payment couldn't be confirmed
+```
+
+**Why the owner confirms by hand:** money sent to a personal UPI ID or phone number can't be checked automatically, because there's no payment notification a bot can read. So the owner checks their UPI app and taps Accept. To make it automatic later, use a payment gateway like Razorpay or Cashfree, which confirm payments by themselves.
+
+Typed shortcuts also work: `veg`, `non veg`, `seafood`, `chicken`, `mutton`, `1`, `2`, `menu`.
+
+**Prices and dishes are samples.** Edit them in `menu.js` (one line per dish: name, price, short description) once the owner gives the real menu.
+
+## Files
+| File | What it is |
+|---|---|
+| `demo.html` | Clickable preview of the bot. Open it in any browser (phone or laptop) to show the owner, no setup needed. |
+| `menu.js` | The menu and the whole flow. The only file to edit for dishes and prices. |
+| `server.js` | The bot itself. Connects the flow to WhatsApp (Cloud API). |
+| `package.json` | Needed by the host to run it. |
+| `apps-script.gs` | The small script that lets the bot add rows to your Google Sheet. |
+
+---
+
+## Showing it on a real WhatsApp number (about 30 to 45 minutes)
+Tapping buttons and lists only works through Meta's **WhatsApp Cloud API**. The WhatsApp Business phone app can't do it by itself.
+
+**For the demo, use Meta's free test number.** You don't need the restaurant's number at all. The owner (or you) message the test number from a normal WhatsApp and see the full tap-through menu.
+
+### Step 1. Create a Meta app and get a test number
+1. **developers.facebook.com > My Apps > Create App**, choose **Business**, link it to a Meta Business account.
+2. Add the **WhatsApp** product, click **Set up**.
+3. Open **WhatsApp > API Setup**. Note the **test number**, **Phone number ID** and **temporary access token** (valid 24 hours, fine for a demo).
+4. Under **To**, add the WhatsApp numbers that will try the demo (yours and the owner's). Each gets a code to confirm. The test number can message only these numbers, up to 5.
+
+### Step 2. Put the bot online for free (Render)
+1. Create a GitHub repo and upload `server.js`, `menu.js` and `package.json`.
+2. On **render.com**: **New > Web Service**, connect the repo. Build command `npm install`, start command `npm start`, instance **Free**.
+3. Under **Environment**, add:
+   | Name | Value |
+   |---|---|
+   | `VERIFY_TOKEN` | any word you make up, e.g. `coastal-verify-123` |
+   | `WHATSAPP_TOKEN` | the access token from Step 1 |
+   | `PHONE_NUMBER_ID` | the Phone number ID from Step 1 |
+   | `APP_SECRET` | App dashboard > **App settings > Basic > App secret** |
+   | `OWNER_NUMBER` | owner's WhatsApp number with country code, no + (e.g. `919876543210`) |
+   | `UPI_ID` | the UPI ID to receive money, e.g. `9876543210@ybl` (find it in PhonePe/GPay > Profile) |
+   | `UPI_NAME` | name to show on the payment, e.g. `Coastal Vaibhava` |
+   | `PUBLIC_URL` | your Render URL, e.g. `https://coastal-bot.onrender.com` (add it after the first deploy) |
+   | `SHEET_WEBHOOK_URL` | the Web app URL from Step 2b |
+   | `SHEET_SECRET` | the same word you set as `SECRET` in the Apps Script |
+4. Deploy. Opening the Render URL should show "Coastal Vaibhava bot is running".
+
+Render's free tier sleeps after 15 idle minutes, so the first reply after a pause can take up to a minute. **Open the Render URL a minute before the demo** to wake it up.
+
+### Step 2b. Connect the Google Sheet (about 5 minutes)
+1. Create a new Google Sheet, e.g. "Coastal Vaibhava orders".
+2. **Extensions > Apps Script**. Delete what's there and paste everything from `apps-script.gs`. Change `SECRET` to a word of your own.
+3. **Deploy > New deployment**, type **Web app**. Execute as **Me**, Who has access **Anyone**. Click **Deploy** and allow access.
+4. Copy the **Web app URL** (ends in `/exec`) into `SHEET_WEBHOOK_URL` on Render.
+
+Each accepted order adds a row: Order ID, time, customer name, phone, dish, amount, mode, UPI ref, status. The header row is added on the first order.
+
+### Step 3. Connect the webhook
+1. Meta app: **WhatsApp > Configuration > Webhook > Edit**.
+   - Callback URL: `https://<your-render-url>/webhook`
+   - Verify token: the same `VERIFY_TOKEN`.
+2. **Verify and save**, then **Subscribe** next to **messages**.
+
+### Step 4. Demo
+1. **Owner first:** from the `OWNER_NUMBER` WhatsApp, send **Hi** to the bot. WhatsApp only lets a business message someone who wrote to it in the last 24 hours, so the owner must message the bot once a day (e.g. when the restaurant opens). Otherwise the Accept/Reject message can't reach them.
+2. From another allowed WhatsApp number, send **Hi** and tap: Non-Veg > Seafood > View dishes > Prawns Ghee Roast > Order this > Takeaway.
+3. Tap **Pay ₹… via UPI**, pay (₹1 dishes are handy for testing: set a price to 1 in `menu.js`), go back, tap **I've paid**, send the UTR.
+4. On the owner's phone, tap **Accept**. The row appears in the Google Sheet and the customer gets the confirmation.
+
+Both numbers must be in the test number's **To** list (Step 1).
+
+**UPI note:** some UPI apps (especially GPay) refuse a payment link to a *personal* UPI ID with a "limit exceeded" or "risk" error. If that happens, the customer can still pay by hand to the UPI ID shown in the message. A free merchant UPI ID (PhonePe Business, Paytm for Business, BharatPe) avoids the problem.
+
+If nothing comes back, check **Logs** on Render. `401` means the token expired (get a new one in API Setup). `131030` means the sender isn't in the **To** list from Step 1.
+
+---
+
+## After the owner says yes: going live on the restaurant's number
+1. **Permanent token:** business.facebook.com > Settings > System users > Add (Admin) > Assign assets (app + WhatsApp account) > Generate token with `whatsapp_business_messaging` and `whatsapp_business_management`. Replace `WHATSAPP_TOKEN` on Render.
+2. **Add the restaurant number:** API Setup > **Add phone number**. If the number is already on the WhatsApp Business app, choose **connect an existing WhatsApp Business app** (coexistence) so the phone app keeps working. ⚠️ If you're only offered an SMS or call code, stop: that moves the number off the phone app.
+3. Replace `PHONE_NUMBER_ID` on Render with the restaurant number's ID. Turn off the app's own greeting and away messages.
+4. Use a paid Render instance ($7/month) or another always-on host so replies are instant.
+5. Orders waiting for the owner are kept in memory, so a server restart drops orders that weren't accepted yet (accepted ones are safe in the sheet). For daily use, keep the server always on.
+6. The owner gets orders through the 24-hour rule above. For a fully reliable owner alert, create an approved WhatsApp message template for it (Meta > WhatsApp Manager > Message templates) and I can switch the bot to use it.
+
+**Cost:** replies to customers who message first are free service conversations on the Cloud API.
