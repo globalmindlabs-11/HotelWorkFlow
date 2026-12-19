@@ -25,11 +25,29 @@ const awaitingProof = new Map(); // customer number → order id
 // Put photos in the images/ folder named after the dish, e.g. images/prawns-ghee-roast.jpg (JPG or PNG, under 5 MB).
 const IMG_DIR = path.join(__dirname, "images");
 function photoUrl(d) {
+  // 1) your own photo in images/ wins, 2) else the stock photo link set in menu.js
+  if (PUBLIC_URL)
+    for (const ext of ["jpg", "jpeg", "png"])
+      if (fs.existsSync(path.join(IMG_DIR, `${d.slug}.${ext}`))) return `${PUBLIC_URL}/images/${d.slug}.${ext}`;
   if (d.img && /^https:\/\//.test(d.img)) return d.img;
-  if (!PUBLIC_URL) return null;
-  for (const ext of ["jpg", "jpeg", "png"])
-    if (fs.existsSync(path.join(IMG_DIR, `${d.slug}.${ext}`))) return `${PUBLIC_URL}/images/${d.slug}.${ext}`;
   return null;
+}
+
+// Swipeable photo cards for a category (2 to 10 dishes, all with photos), else null.
+function toCarousel(to, c) {
+  const photos = c.dishes.map(photoUrl);
+  if (c.dishes.length < 2 || c.dishes.length > 10 || photos.some((p) => !p)) return null;
+  return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+    type: "carousel", body: { text: c.text },
+    action: { cards: c.dishes.map((d, i) => ({
+      card_index: i, type: "cta_url",
+      header: { type: "image", image: { link: photos[i] } },
+      body: { text: `*${d.name}* · ₹${d.price}\n${d.desc}`.slice(0, 160) },
+      action: { buttons: [
+        { type: "quick_reply", quick_reply: { id: `order:${d.id}`, title: "🛒 Order" } },
+        { type: "quick_reply", quick_reply: { id: c.back, title: "⬅️ Back" } },
+      ] },
+    })) } } };
 }
 
 // ---------- WhatsApp sending ----------
@@ -56,7 +74,11 @@ async function send(payload) {
   if (!res.ok) console.error("Send failed:", payload.to, res.status, await res.text());
   return res.ok;
 }
-const say = (to, s) => send(toWhatsApp(to, s));
+async function say(to, s) {
+  const carousel = s.cards && toCarousel(to, s.cards);
+  if (carousel && await send(carousel)) return true; // falls back to the text list if the carousel is refused
+  return send(toWhatsApp(to, s));
+}
 const payButton = (to, o) => send({ messaging_product: "whatsapp", to, type: "interactive", interactive: {
   type: "cta_url", body: { text: `Tap below to open your UPI app with ₹${o.price} filled in.` },
   action: { name: "cta_url", parameters: { display_text: `Pay ₹${o.price} via UPI`, url: `${PUBLIC_URL}/pay/${o.id}` } } } });
@@ -80,7 +102,8 @@ const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "
 
 async function handle(msg, name) {
   const from = msg.from;
-  const tapped = msg.type === "interactive" ? (msg.interactive.button_reply || msg.interactive.list_reply || {}).id : null;
+  const tapped = msg.type === "interactive" ? (msg.interactive.button_reply || msg.interactive.list_reply || {}).id
+    : msg.type === "button" ? msg.button?.payload : null; // carousel quick replies may arrive either way
   const text = msg.type === "text" ? msg.text.body.trim() : "";
   const [kind, a, b] = (tapped || "").split(":");
 

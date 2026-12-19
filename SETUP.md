@@ -112,7 +112,9 @@ If nothing comes back, check **Logs** on Render. `401` means the token expired (
 ---
 
 ## Dish photos
-When a customer taps a dish, the photo shows on top of the dish message (with price and the Order button).
+When a customer opens Veg, Seafood, Chicken or Mutton, the dishes arrive as swipeable photo cards, each with name, price and **🛒 Order** / **⬅️ Back** buttons. (If WhatsApp ever refuses the cards, the bot falls back to the plain list automatically.) Every dish already has a free stock photo from Unsplash.
+
+To use the restaurant's real photos instead:
 1. Name each photo as listed in `images/README.md`, e.g. `prawns-ghee-roast.jpg` (JPG or PNG, under 5 MB).
 2. Put them in the `images/` folder of the repo (GitHub: open `images` > **Add file > Upload files**). Render redeploys by itself.
 3. `PUBLIC_URL` must be set on Render (your Render URL), because WhatsApp downloads the photo from there.

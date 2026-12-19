@@ -43,3 +43,5 @@ A dish without a photo is shown as text only.
 - Mutton Biryani: `mutton-biryani.jpg`
 - Mutton Curry Meals: `mutton-curry-meals.jpg`
 
+## Stock photos in use
+Until you add your own, every dish uses a free stock photo from Unsplash (Unsplash License: free for commercial use, no attribution required). The photo IDs are in `PHOTOS` in `menu.js`. They are representative pictures, not the restaurant's own dishes, so replace them with real photos when you can: a file here with the dish's name always wins.

@@ -58,12 +58,52 @@ const CATEGORIES = {
   },
 };
 
+// Stock photos from Unsplash (free to use under the Unsplash License). Representative, not the restaurant's own
+// dishes: replace with real photos by putting e.g. images/prawns-ghee-roast.jpg in the repo (that wins).
+const PHOTOS = {
+  "paneer-ghee-roast": "1631452180519-c014fe946bc7",
+  "mushroom-ghee-roast": "1683533738338-19b9a22c6405",
+  "gobi-manchurian": "1676976197084-a7b35e0d2537",
+  "veg-sukka": "1788621138183-dda1ef14b032",
+  "veg-biryani": "1563379091339-03b21ab4a4f8",
+  "veg-meals": "1742281257687-092746ad6021",
+  "neer-dosa": "1694849789325-914b71ab4075",
+  "kadala-curry": "1788602564560-9bcbf0f9acb6",
+  "prawns-ghee-roast": "1781684081404-5c090011b53e",
+  "anjal-tawa-fry": "1765265432607-cdc1060294ba",
+  "pomfret-rava-fry": "1766556403793-04cd52cbf678",
+  "bangude-pulimunchi": "1620894580123-466ad3a0ca06",
+  "prawns-gassi": "1781332143666-5d02f0fe7865",
+  "crab-sukka": "1570377622872-f35b21afd668",
+  "squid-butter-garlic": "1778600731531-7d836a32704c",
+  "prawns-biryani": "1589302168068-964664d93dc0",
+  "fish-biryani": "1697155406055-2db32d47ca07",
+  "fish-curry-meals": "1786227905994-235e1799292e",
+  "chicken-ghee-roast": "1766567461692-32c352d198d4",
+  "chicken-sukka": "1716551028663-eb6435eca4b4",
+  "kori-rotti": "1736239093100-33b23cf16f54",
+  "chicken-gassi": "1764304733301-3a9f335f0c67",
+  "pepper-chicken-dry": "1680084564511-450d22500ce3",
+  "chilli-chicken": "1658249499954-4aad343157f9",
+  "chicken-kabab": "1757445060056-6d6aeec73de4",
+  "chicken-biryani": "1782541370275-6761522e39d1",
+  "mutton-ghee-roast": "1559203244-78de52adba0e",
+  "mutton-sukka": "1545247181-516773cae754",
+  "mutton-pepper-fry": "1750190624838-0ef2c58a67f0",
+  "mutton-chops": "1692106914406-093b0df73a10",
+  "mutton-biryani": "1633945274309-2c16c9682a8c",
+  "mutton-curry-meals": "1606843046080-45bf7a23c39f",
+};
+const unsplash = (id) => `https://images.unsplash.com/photo-${id}?w=800&h=600&fit=crop&fm=jpg&q=70`;
+
 // Give every dish a short stable id: veg_0, seafood_3 ...
-for (const [key, cat] of Object.entries(CATEGORIES))
+for (const [key, cat] of Object.entries(CATEGORIES)) {
   cat.dishes = cat.dishes.map(([name, price, desc, img], i) => ({ id: `${key}_${i}`, name, price, desc, img,
     // Photo file name in the images/ folder, e.g. "prawns-ghee-roast.jpg". A 4th value in the dish line
     // (a full https link to a .jpg or .png) overrides it.
     slug: name.toLowerCase().replace(/\(.*?\)/g, "").trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") }));
+  for (const d of cat.dishes) if (!d.img && PHOTOS[d.slug]) d.img = unsplash(PHOTOS[d.slug]);
+}
 
 function findDish(id) {
   const key = id.split("_")[0];
@@ -85,6 +125,9 @@ function screen(id) {
   if (CATEGORIES[kind]) {
     const cat = CATEGORIES[kind];
     return {
+      // Photo cards (carousel). The server sends these when every dish has a photo, else the list below.
+      cards: { text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Order* on the one you like.`,
+               dishes: cat.dishes, back: cat.back },
       text: `${cat.emoji} *${cat.title}*\n\nTap *View dishes* and pick one to see details.`,
       list: { button: "View dishes", rows: cat.dishes.map((d) => ({ id: `dish:${d.id}`, title: d.name, description: `₹${d.price} · ${d.desc}` })) },
     };
