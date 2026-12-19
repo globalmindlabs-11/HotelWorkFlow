@@ -108,3 +108,13 @@ If nothing comes back, check **Logs** on Render. `401` means the token expired (
 6. The owner gets orders through the 24-hour rule above. For a fully reliable owner alert, create an approved WhatsApp message template for it (Meta > WhatsApp Manager > Message templates) and I can switch the bot to use it.
 
 **Cost:** replies to customers who message first are free service conversations on the Cloud API.
+
+---
+
+## Dish photos
+When a customer taps a dish, the photo shows on top of the dish message (with price and the Order button).
+1. Name each photo as listed in `images/README.md`, e.g. `prawns-ghee-roast.jpg` (JPG or PNG, under 5 MB).
+2. Put them in the `images/` folder of the repo (GitHub: open `images` > **Add file > Upload files**). Render redeploys by itself.
+3. `PUBLIC_URL` must be set on Render (your Render URL), because WhatsApp downloads the photo from there.
+
+Dishes without a photo still work, as text only. To use a photo hosted elsewhere, add its direct https link as a 4th value on the dish line in `menu.js`.

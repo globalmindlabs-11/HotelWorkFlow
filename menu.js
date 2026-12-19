@@ -60,7 +60,10 @@ const CATEGORIES = {
 
 // Give every dish a short stable id: veg_0, seafood_3 ...
 for (const [key, cat] of Object.entries(CATEGORIES))
-  cat.dishes = cat.dishes.map(([name, price, desc], i) => ({ id: `${key}_${i}`, name, price, desc }));
+  cat.dishes = cat.dishes.map(([name, price, desc, img], i) => ({ id: `${key}_${i}`, name, price, desc, img,
+    // Photo file name in the images/ folder, e.g. "prawns-ghee-roast.jpg". A 4th value in the dish line
+    // (a full https link to a .jpg or .png) overrides it.
+    slug: name.toLowerCase().replace(/\(.*?\)/g, "").trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") }));
 
 function findDish(id) {
   const key = id.split("_")[0];
@@ -90,6 +93,7 @@ function screen(id) {
     const d = findDish(arg); if (!d) return screen("main");
     const cat = CATEGORIES[arg.split("_")[0]];
     return {
+      image: d, // the server adds the dish photo on top of this message when one exists
       text: `${cat.emoji} *${d.name}*\n${d.desc}\n\n💰 Price: *₹${d.price}*`,
       buttons: [{ id: `order:${d.id}`, title: "🛒 Order this" }, { id: arg.split("_")[0], title: `⬅️ More ${cat.title}`.slice(0, 20) }, { id: "main", title: "🏠 Main menu" }],
     };
@@ -140,4 +144,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES };

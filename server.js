@@ -6,6 +6,8 @@
 //           SHEET_WEBHOOK_URL, SHEET_SECRET (from the Google Apps Script in SETUP.md)
 const http = require("http");
 const crypto = require("crypto");
+const fs = require("fs");
+const path = require("path");
 const { screen, newOrder, orderMsg } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
@@ -19,9 +21,24 @@ const owner = OWNER_NUMBER.replace(/\D/g, "");
 const orders = new Map();        // order id → order
 const awaitingProof = new Map(); // customer number → order id
 
+// ---------- Dish photos ----------
+// Put photos in the images/ folder named after the dish, e.g. images/prawns-ghee-roast.jpg (JPG or PNG, under 5 MB).
+const IMG_DIR = path.join(__dirname, "images");
+function photoUrl(d) {
+  if (d.img && /^https:\/\//.test(d.img)) return d.img;
+  if (!PUBLIC_URL) return null;
+  for (const ext of ["jpg", "jpeg", "png"])
+    if (fs.existsSync(path.join(IMG_DIR, `${d.slug}.${ext}`))) return `${PUBLIC_URL}/images/${d.slug}.${ext}`;
+  return null;
+}
+
 // ---------- WhatsApp sending ----------
 function toWhatsApp(to, s) {
   const base = { messaging_product: "whatsapp", recipient_type: "individual", to };
+  const photo = s.image && photoUrl(s.image);
+  if (photo && s.buttons) return { ...base, type: "interactive", interactive: {
+    type: "button", header: { type: "image", image: { link: photo } }, body: { text: s.text },
+    action: { buttons: s.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
   if (s.list) return { ...base, type: "interactive", interactive: {
     type: "list", body: { text: s.text },
     action: { button: s.list.button, sections: [{ title: "Dishes", rows: s.list.rows }] } } };
@@ -140,6 +157,15 @@ http.createServer((req, res) => {
     const ok = url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === VERIFY_TOKEN;
     res.writeHead(ok ? 200 : 403);
     return res.end(ok ? url.searchParams.get("hub.challenge") : "Forbidden");
+  }
+
+  if (req.method === "GET" && url.pathname.startsWith("/images/")) {
+    const file = path.basename(decodeURIComponent(url.pathname.slice(8)));
+    const ext = path.extname(file).toLowerCase();
+    const full = path.join(IMG_DIR, file);
+    if (![".jpg", ".jpeg", ".png"].includes(ext) || !fs.existsSync(full)) { res.writeHead(404); return res.end(); }
+    res.writeHead(200, { "Content-Type": ext === ".png" ? "image/png" : "image/jpeg", "Cache-Control": "public, max-age=86400" });
+    return fs.createReadStream(full).pipe(res);
   }
 
   if (req.method === "GET" && url.pathname.startsWith("/pay/")) {
