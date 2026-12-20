@@ -77,7 +77,7 @@ Render's free tier sleeps after 15 idle minutes, so the first reply after a paus
 3. **Deploy > New deployment**, type **Web app**. Execute as **Me**, Who has access **Anyone**. Click **Deploy** and allow access.
 4. Copy the **Web app URL** (ends in `/exec`) into `SHEET_WEBHOOK_URL` on Render.
 
-Each accepted order adds a row: Order ID, time, customer name, phone, dish, amount, mode, status, and the Google Maps link of the delivery location. The header row is added on the first order.
+Each accepted order adds a row: Order ID, time, customer name, phone, dish, amount, mode, status, and the Google Maps link of the delivery location (column "Address Location"). The header row is added on the first order.
 
 ### Step 3. Connect the webhook
 1. Meta app: **WhatsApp > Configuration > Webhook > Edit**.

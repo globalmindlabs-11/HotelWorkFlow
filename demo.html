@@ -276,7 +276,7 @@ function sendProof(utr){if(!pending)return;const o=pending;pending=null;o.status
 function ownerTap(id,o){lockOld();if(id.startsWith('reject')){o.status='rejected';return bot(orderMsg.rejected(o))}
  o.status='paid';o.accepted=new Date().toISOString();rows.push(o);document.getElementById('cnt').textContent=rows.length;
  add('own','<div class="lbl">📱 Restaurant owner\'s WhatsApp</div>'+fmt(`✅ Order #${o.id} accepted and added to the Google Sheet.`));bot(orderMsg.confirmed(o))}
-function openSheet(){const p=document.getElementById('panel');const H=["Order ID","Accepted at","Customer","Phone","Dish","Amount (₹)","Mode","Status","Delivery location"];
+function openSheet(){const p=document.getElementById('panel');const H=["Order ID","Accepted at","Customer","Phone","Dish","Amount (₹)","Mode","Status","Address Location"];
  p.innerHTML='<h3>📊 Orders sheet (Google Sheets)</h3><div class="tw"><table><tr>'+H.map(h=>`<th>${h}</th>`).join('')+'</tr>'+
  (rows.length?rows.map(o=>`<tr><td>${o.id}</td><td>${new Date(o.accepted).toLocaleString([], {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</td><td>${o.name}</td><td>+${o.from}</td><td>${o.dish}</td><td>${o.price}</td><td>${o.mode}</td><td>Paid</td><td>${o.location?`<a href="${o.location}">Map</a>`:''}</td></tr>`).join(''):'<tr><td colspan="9">No accepted orders yet. Place an order and accept it as the owner.</td></tr>')+'</table></div>';
  document.getElementById('sheet').classList.add('on')}

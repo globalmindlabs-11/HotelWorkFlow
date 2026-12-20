@@ -1,7 +1,7 @@
 // Google Apps Script: paste into Extensions > Apps Script of your orders sheet, then Deploy as a Web app.
 // Change SECRET to the same value as SHEET_SECRET on the server.
 const SECRET = "change-me-123";
-const HEADERS = ["Order ID", "Accepted at", "Customer name", "Phone", "Dish", "Amount (₹)", "Mode", "Status", "Delivery location"];
+const HEADERS = ["Order ID", "Accepted at", "Customer name", "Phone", "Dish", "Amount (₹)", "Mode", "Status", "Address Location"];
 
 function doPost(e) {
   const d = JSON.parse(e.postData.contents);
