@@ -13,7 +13,7 @@ const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, p
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
-        PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", WABA_ID = "", OPEN_TIME, CLOSE_TIME } = process.env;
+        PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", WABA_ID = "", CATALOG_ID = "", OPEN_TIME, CLOSE_TIME } = process.env;
 if (OPEN_TIME) HOURS.open = OPEN_TIME;
 if (CLOSE_TIME) HOURS.close = CLOSE_TIME;
 const PORT = process.env.PORT || 3000;
@@ -105,55 +105,42 @@ function toFlow(to, c) {
       flow_action_payload: { screen: FLOW_SCREEN, data: flowData(c.key) } } } } };
 }
 
-// ---------- Order page: every dish with photo and + / −, the whole order comes back to the chat ----------
-const menuLinks = new Map(); // link code → customer number (in memory: a restart means sending Hi again)
-const menuLinkFor = (to) => {
-  for (const [code, n] of menuLinks) if (n === to) return code;
-  const code = crypto.randomBytes(9).toString("base64url"); menuLinks.set(code, to); return code;
-};
-const sendMenuLink = (to) => PUBLIC_URL && send({ messaging_product: "whatsapp", to, type: "interactive", interactive: {
-  type: "cta_url", body: { text: "🛒 *Order from the full menu*\nSee every dish with photos, set how many of each, and send your whole order in one tap." },
-  action: { name: "cta_url", parameters: { display_text: "Open menu", url: `${PUBLIC_URL}/menu/${menuLinkFor(to)}` } } } });
-const escH = (s) => String(s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-function menuPage(code) {
-  const cats = Object.entries(CATEGORIES).map(([k, c]) => ({ k, title: c.title, emoji: c.emoji,
-    dishes: c.dishes.map((d) => ({ id: d.id, name: d.name, desc: d.desc, price: d.price, ok: d.available,
-      img: (() => { const a = d.available; d.available = true; const u = photoUrl(d); d.available = a; return u || ""; })() })) }));
-  const data = JSON.stringify({ cats, min: MIN_DELIVERY }).replace(/</g, "\\u003c");
-  return `<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>${escH(RESTAURANT)} menu</title><style>
-*{box-sizing:border-box}body{margin:0;font-family:-apple-system,Segoe UI,Roboto,sans-serif;background:#fff;color:#111}
-.top{background:#075e54;color:#fff;padding:14px 16px}.top b{font-size:18px}.top small{display:block;opacity:.85;margin-top:2px}
-.tabs{display:flex;gap:6px;overflow-x:auto;padding:8px 12px;border-bottom:1px solid #eee;position:sticky;top:0;background:#fff;z-index:2}
-.tabs a{border:1px solid #128c7e;color:#128c7e;border-radius:16px;padding:6px 12px;font-size:14px;white-space:nowrap;text-decoration:none}
-h2{margin:16px 16px 4px;font-size:17px;scroll-margin-top:56px}main{padding-bottom:90px}
-.d{display:flex;gap:12px;padding:10px 16px;border-bottom:1px solid #f0f0f0;align-items:center}
-.d img{width:78px;height:78px;border-radius:10px;object-fit:cover;background:#eee;flex:none}.d .in{flex:1;min-width:0}.d .in b{font-size:15.5px}
-.d .in small{display:block;color:#667;font-size:13px;margin:2px 0}.na img{filter:grayscale(1)}.na .in{color:#999}.nat{color:#b3261e;font-weight:600;font-size:13.5px}
-.q{display:flex;align-items:center;gap:8px}.q button,.add{border:1px solid #128c7e;background:#fff;color:#128c7e;font-weight:600;cursor:pointer}
-.q button{width:34px;height:34px;border-radius:50%;font-size:19px;line-height:1}.q b{min-width:18px;text-align:center}.add{border-radius:18px;padding:7px 16px;font-size:14.5px}
-.bar{position:fixed;left:0;right:0;bottom:0;background:#fff;border-top:1px solid #ddd;padding:10px 16px;display:flex;align-items:center;justify-content:space-between;gap:10px}
-.bar small{display:block;color:#667;font-size:12.5px}.bar button{background:#25d366;color:#fff;border:0;border-radius:22px;padding:12px 18px;font-weight:700;font-size:15px;cursor:pointer}
-.bar button:disabled{background:#bfe9cf}.done{padding:40px 24px;text-align:center}.done a{display:inline-block;margin-top:16px;background:#25d366;color:#fff;padding:12px 22px;border-radius:22px;text-decoration:none;font-weight:700}
-</style></head><body><div id="app"></div><script>
-const M=${data},code=${JSON.stringify(code)},pick={};const app=document.getElementById('app');
-const e=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
-function draw(){const y=scrollY;let n=0,tot=0;M.cats.forEach(c=>c.dishes.forEach(d=>{if(pick[d.id]){n+=pick[d.id];tot+=pick[d.id]*d.price}}));
-app.innerHTML='<div class="top"><b>${escH(RESTAURANT)}</b><small>Set how many of each dish, then send your order</small></div><div class="tabs">'+M.cats.map(c=>'<a href="#c_'+c.k+'">'+c.emoji+' '+e(c.title.replace(' Menu',''))+'</a>').join('')+'</div><main>'+
-M.cats.map(c=>'<h2 id="c_'+c.k+'">'+c.emoji+' '+e(c.title)+'</h2>'+c.dishes.map(d=>'<div class="d'+(d.ok?'':' na')+'">'+(d.img?'<img alt="" loading="lazy" src="'+e(d.img)+'">':'')+'<div class="in"><b>'+e(d.name)+'</b><small>'+e(d.desc)+'</small>'+(d.ok?'₹'+d.price:'<span class="nat">🚫 Not Available</span>')+'</div>'+
-(!d.ok?'':pick[d.id]?'<div class="q"><button data-m="'+d.id+'">−</button><b>'+pick[d.id]+'</b><button data-p="'+d.id+'">+</button></div>':'<button class="add" data-p="'+d.id+'">Add</button>')+'</div>').join('')).join('')+
-'</main><div class="bar"><div><b>'+n+' item'+(n===1?'':'s')+' · ₹'+tot+'</b><small>'+(tot>=M.min?'Delivery available':'Delivery from ₹'+M.min)+'</small></div><button id="go"'+(n?'':' disabled')+'>Send to WhatsApp</button></div>';
-scrollTo(0,y);
-app.querySelectorAll('[data-p]').forEach(b=>b.onclick=()=>{pick[b.dataset.p]=(pick[b.dataset.p]||0)+1;draw()});
-app.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const k=b.dataset.m;if(--pick[k]<=0)delete pick[k];draw()});
-document.getElementById('go').onclick=send}
-async function send(){const b=document.getElementById('go');b.disabled=true;b.textContent='Sending…';
- try{const r=await fetch('/menu/'+code,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:pick})});const j=await r.json();
-  if(!r.ok)throw new Error(j.error||'Could not send');
-  app.innerHTML='<div class="done"><h2>✅ Order sent</h2><p>Your cart is waiting in WhatsApp. Go back to the chat to choose Dine-in, Takeaway or Delivery and pay.</p><a href="whatsapp://">Back to WhatsApp</a></div>';
- }catch(x){alert(x.message);b.disabled=false;b.textContent='Send to WhatsApp'}}
-draw();
-</script></body></html>`;
+// ---------- WhatsApp catalog (CATALOG_ID): menu with photos and + / − inside WhatsApp ----------
+// The bot fills the catalog itself from menu.js (+ the sheet's prices) and marks dishes in/out of stock.
+// The token needs the catalog_management permission. Product id in the catalog = dish id (veg_0, seafood_5 ...).
+function baseImage(d) { const a = d.available; d.available = true; const u = photoUrl(d); d.available = a; return u || ""; }
+const catalogItem = (d) => ({ id: d.id, title: d.name, description: d.desc, availability: d.available ? "in stock" : "out of stock",
+  condition: "new", price: `${d.price}.00 INR`, link: PUBLIC_URL || "https://www.whatsapp.com", image_link: baseImage(d), brand: UPI_NAME });
+async function catalogBatch(dishes) {
+  if (!CATALOG_ID) return false;
+  try {
+    const r = await fetch(`${GRAPH}/${CATALOG_ID}/items_batch`, { method: "POST",
+      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify({ item_type: "PRODUCT_ITEM", allow_upsert: true,
+        requests: dishes.map((d) => ({ method: "UPDATE", data: catalogItem(d) })) }) });
+    const out = await r.text();
+    if (!r.ok) { console.error("Catalog update failed:", r.status, out.slice(0, 400)); return false; }
+    return true;
+  } catch (e) { console.error("Catalog update error:", e); return false; }
+}
+async function syncCatalog() {
+  if (!CATALOG_ID) { console.log("CATALOG_ID not set: using photo cards + 'How many?' + typed orders."); return; }
+  if (await catalogBatch(allDishes())) console.log(`Catalog ${CATALOG_ID}: ${allDishes().length} dishes sent (names, prices, photos, stock).`);
+}
+// Welcome is followed by this: a "View items" button that opens the whole menu inside WhatsApp.
+const catalogMessage = (to) => ({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+  type: "catalog_message", body: { text: "🛒 *Order from the full menu*\nTap *View catalog*, add dishes with *+* and *−* to set how many, then open your cart and tap *Send*." },
+  action: { name: "catalog_message", parameters: { thumbnail_product_retailer_id: (allDishes().find((d) => d.available) || allDishes()[0]).id } } } });
+// A category opens as a list from the catalog (photos, prices, + / −).
+function toProductList(to, c) {
+  if (!CATALOG_ID) return null;
+  const off = c.dishes.filter((d) => !d.available).map((d) => d.name);
+  return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+    type: "product_list", header: { type: "text", text: c.title.slice(0, 60) },
+    body: { text: ("Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart and tap *Send*. " +
+      "You can add dishes from other categories to the same cart." + (off.length ? `\n\n${NA}: ${off.join(", ")}` : "")).slice(0, 1024) },
+    action: { catalog_id: CATALOG_ID, sections: [{ title: c.title.replace(/^\\S+\\s/, "").slice(0, 24),
+      product_items: c.dishes.map((d) => ({ product_retailer_id: d.id })) }] } } };
 }
 
 // ---------- WhatsApp sending ----------
@@ -183,7 +170,9 @@ async function send(payload) {
   return res.ok;
 }
 async function say(to, s) {
-  if (s.menuLink) { const ok = await send(toWhatsApp(to, s)); if (ok) await sendMenuLink(to); return ok; }
+  const plist = s.cards && toProductList(to, s.cards);
+  if (plist && await send(plist)) return true; // falls back to the form / photo cards if the catalog isn't ready
+  if (s.menuLink) { const ok = await send(toWhatsApp(to, s)); if (ok && CATALOG_ID) await send(catalogMessage(to)); return ok; }
   const form = s.cards && toFlow(to, s.cards);
   if (form) {
     if (await send(form)) return true;
@@ -239,6 +228,7 @@ async function setAvailable(d, on) {
   d.available = on;
   const res = await sheetCall({ action: "setAvailable", id: d.id, available: on ? "Yes" : "No" });
   if (SHEET_WEBHOOK_URL && !(res && res.ok)) console.error("Could not save availability to the sheet:", String(res).slice(0, 120));
+  await catalogBatch([d]); // WhatsApp's list then shows it as out of stock
 }
 
 // Owner's stock screens: categories → dishes with ✅/🚫 → tap to switch.
@@ -352,6 +342,19 @@ async function handle(msg, name) {
     || awaitingLocation.has(from) || awaitingAddress.has(from) || /^(paid|i paid|i have paid|payment done|done)$/i.test(text);
   if (from !== owner && !isOpen() && !finishing) return say(from, closedScreen());
 
+  // Customer sends the WhatsApp catalog cart (several dishes with quantities) → added to the cart
+  if (msg.type === "order") {
+    const cart = cartOf(from); const added = [], na = [];
+    for (const it of (msg.order && msg.order.product_items) || []) {
+      const d = findDish(String(it.product_retailer_id || "")); const n = Math.min(50, parseInt(it.quantity, 10) || 1);
+      if (!d) continue;
+      if (!d.available) { na.push(d.name); continue; }
+      cart[d.id] = (cart[d.id] || 0) + n; added.push(`${n} × ${d.name}`);
+    }
+    if (na.length) await say(from, { text: `😔 Not available right now, so I left out: ${na.join(", ")}` });
+    return say(from, added.length ? cartScreen(cart, `✅ Added ${added.join(", ")}`) : screen("main", cart));
+  }
+
   // Customer submits the quantity form → add the dishes to the cart
   if (msg.type === "interactive" && msg.interactive.type === "nfm_reply") {
     let r = {}; try { r = JSON.parse(msg.interactive.nfm_reply.response_json || "{}"); } catch {}
@@ -448,31 +451,6 @@ http.createServer((req, res) => {
     return fs.createReadStream(full).pipe(res);
   }
 
-  if (url.pathname.startsWith("/menu/")) {
-    const code = url.pathname.slice(6); const to = menuLinks.get(code);
-    if (!to) { res.writeHead(404, { "Content-Type": "text/html; charset=utf-8" });
-      return res.end("<p style='font:16px sans-serif;padding:24px'>This menu link has expired. Send <b>Hi</b> in WhatsApp to get a new one.</p>"); }
-    if (req.method === "GET") return loadMenu().catch(() => {}).then(() => {
-      res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); res.end(menuPage(code)); });
-    if (req.method === "POST") {
-      let raw = ""; req.on("data", (c) => { raw += c; if (raw.length > 20000) req.destroy(); });
-      return req.on("end", async () => {
-        const reply = (code2, obj) => { res.writeHead(code2, { "Content-Type": "application/json" }); res.end(JSON.stringify(obj)); };
-        if (!isOpen()) { reply(403, { error: "Sorry, we're not taking orders right now (outside working hours)." }); return say(to, closedScreen()); }
-        let items = {}; try { items = JSON.parse(raw).items || {}; } catch {}
-        const cart = cartOf(to); const added = [], na = [];
-        for (const [id, q] of Object.entries(items)) {
-          const d = findDish(String(id)); const n = Math.min(50, parseInt(q, 10) || 0); if (!d || n <= 0) continue;
-          if (!d.available) { na.push(d.name); continue; }
-          cart[d.id] = (cart[d.id] || 0) + n; added.push(`${n} × ${d.name}`);
-        }
-        if (!added.length) return reply(400, { error: na.length ? `Not available right now: ${na.join(", ")}` : "Please add at least one dish." });
-        reply(200, { ok: true });
-        await say(to, cartScreen(cart, `🛒 *Got your order from the menu page:* ${added.join(", ")}`)).catch(() => {});
-        if (na.length) await say(to, { text: `😔 Not available right now, so left out: ${na.join(", ")}` });
-      });
-    }
-  }
   if (req.method === "GET" && url.pathname.startsWith("/pay/")) {
     const o = orders.get(url.pathname.slice(5));
     if (!o) { res.writeHead(404); return res.end("Order not found"); }
@@ -522,4 +500,4 @@ http.createServer((req, res) => {
   }
 
   res.writeHead(200); res.end("Coastal Vaibhava bot is running");
-}).listen(PORT, () => { console.log(`Listening on ${PORT}`); loadMenu(true).finally(setupFlows); });
+}).listen(PORT, () => { console.log(`Listening on ${PORT}`); loadMenu(true).finally(() => { syncCatalog(); setupFlows(); }); });

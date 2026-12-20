@@ -105,9 +105,20 @@ If nothing comes back, check **Logs** on Render. `401` means the token expired (
 
 ---
 
-## Adding several dishes at once
-After the welcome message the bot sends an **Open menu** button. It opens a page (on your Render link) with every dish, its photo and **+ / −** buttons. The customer sets all quantities and taps **Send to WhatsApp**; the whole order arrives in the chat as the cart, ready for Checkout. Not Available dishes show greyed out. It uses `PUBLIC_URL`, which is already set. Each customer gets their own private link; after a server restart they just send **Hi** for a new one.
+## Step 5. WhatsApp catalog: menu with photos and + / − inside WhatsApp (about 15 minutes)
+With a catalog, the welcome message is followed by a **View catalog** button, and each category (Veg, Seafood…) opens as a WhatsApp list. Customers add dishes with **+ / −**, open the cart and tap **Send**. The bot receives the whole cart and goes on to Checkout. The bot fills the catalog itself (names, prices, photos) every time it starts, so there's no file to upload.
 
+1. **Create the catalog:** business.facebook.com > **Commerce Manager** > **Add catalog** > type **Ecommerce** > **Upload product info** > pick your business > Create. Don't add any items.
+2. **Connect it to WhatsApp:** WhatsApp Manager > **Account tools > Catalog** > **Choose a catalog** > pick it > **Connect catalog**. Turn on **Show catalog icon in chat header** and **Show add to cart button**.
+3. **Give the token access:** Business settings > **Users > System users** > your user > **Assign assets** > **Catalogs** > tick the catalog > **Full control**. Then **Generate new token** with `whatsapp_business_messaging`, `whatsapp_business_management` and `catalog_management` ticked. Put it in `WHATSAPP_TOKEN` on Render.
+4. **Catalog ID:** Commerce Manager > your catalog > **Settings**. Add `CATALOG_ID` on Render. Render restarts.
+5. Render **Logs** should show `Catalog …: 32 dishes sent`. The dishes appear in Commerce Manager within a few minutes (Meta reviews new items, which can take up to an hour the first time).
+
+**Owner stock with the catalog:** `stock`, `off crab sukka`, `on crab sukka` work as before. The bot also marks the dish **Out of stock** in the catalog (WhatsApp's own wording, it can't be changed) and never accepts it in an order. Price changes in the Menu tab reach the catalog the next time the bot restarts.
+
+Without `CATALOG_ID`, the bot uses the photo cards, *How many?*, and typed orders.
+
+## Typing several dishes at once
 Customers can type their order in one message, e.g. **2 prawns ghee roast, 1 neer dosa** or **crab sukka x2 and 3 chicken biryani**. Part of a name is enough. If it matches several dishes (e.g. just "biryani"), the bot lists them and asks for the full name. Not Available dishes are left out with a note. The photo cards' **➕ Add to cart** still asks *How many?* for one dish.
 
 ## Optional later: quantity form (WhatsApp Flow)
