@@ -83,7 +83,7 @@ async function say(to, s) {
   return send(toWhatsApp(to, s));
 }
 const payButton = (to, o) => send({ messaging_product: "whatsapp", to, type: "interactive", interactive: {
-  type: "cta_url", body: { text: `Tap below to open your UPI app with ₹${o.price} filled in.` },
+  type: "cta_url", body: { text: orderMsg.payFirst(o, UPI_ID, UPI_NAME) },
   action: { name: "cta_url", parameters: { display_text: `Pay ₹${o.price} via UPI`, url: `${PUBLIC_URL}/pay/${o.id}` } } } });
 
 // ---------- Google Sheets ----------
@@ -108,9 +108,20 @@ async function reverseGeocode(lat, lng) {
   } catch (e) { console.error("Reverse geocode failed:", e.message); return null; }
 }
 
+// Pay first: with PUBLIC_URL the customer only gets the Pay button; "I've paid" is sent once they open the
+// pay link (or they type "paid" after paying by hand). Without PUBLIC_URL, the old message with buttons is used.
+const lastOrder = new Map(); // customer number → latest order id
 async function askPayment(to, o) {
-  if (PUBLIC_URL) await payButton(to, o);
+  lastOrder.set(to, o.id);
+  if (PUBLIC_URL && await payButton(to, o)) return;
   return say(to, orderMsg.pay(o, UPI_ID, UPI_NAME));
+}
+async function markPaid(from, o, via) {
+  o.status = "awaiting_owner"; o.payVia = via;
+  await say(from, orderMsg.waiting(o));
+  if (!owner) return console.error("OWNER_NUMBER not set; order", o.id, "waits forever");
+  const ok = await say(owner, orderMsg.owner(o));
+  if (!ok) console.error("Could not reach the owner. They must message this number once every 24 hours.");
 }
 const GREETINGS = ["hi", "hii", "hello", "hey", "menu", "start", "hai"];
 const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "non-veg": "nonveg", "2": "nonveg",
@@ -177,12 +188,13 @@ async function handle(msg, name) {
     if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
     if (kind === "cancel") { o.status = "cancelled"; return say(from, orderMsg.cancelled(o)); }
     // "I've paid" goes straight to the owner. A UPI link can't report back, so the owner checks their UPI app.
-    o.status = "awaiting_owner";
-    await say(from, orderMsg.waiting(o));
-    if (!owner) return console.error("OWNER_NUMBER not set; order", o.id, "waits forever");
-    const ok = await say(owner, orderMsg.owner(o));
-    if (!ok) console.error("Could not reach the owner. They must message this number once every 24 hours.");
-    return;
+    return markPaid(from, o, o.payOpened ? "Opened the UPI pay link, then tapped I've paid" : "Tapped I've paid");
+  }
+
+  // Typed "paid" after paying by hand to the UPI ID
+  if (["paid", "i paid", "i have paid", "payment done", "done"].includes(text.toLowerCase())) {
+    const o = orders.get(lastOrder.get(from));
+    if (o && o.status === "awaiting_payment") return markPaid(from, o, "Said they paid by hand to the UPI ID (typed paid)");
   }
 
   // Menu browsing
@@ -226,6 +238,10 @@ http.createServer((req, res) => {
   if (req.method === "GET" && url.pathname.startsWith("/pay/")) {
     const o = orders.get(url.pathname.slice(5));
     if (!o) { res.writeHead(404); return res.end("Order not found"); }
+    if (!o.payOpened) {
+      o.payOpened = true;
+      setTimeout(() => { if (o.status === "awaiting_payment") say(o.from, orderMsg.afterPay(o)); }, 15000);
+    }
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     return res.end(payPage(o));
   }

@@ -165,6 +165,13 @@ function newOrder(dishId, modeKey, from, name) {
 }
 const mapsLink = (lat, lng) => `https://maps.google.com/?q=${lat},${lng}`;
 const orderMsg = {
+  // Pay first: shown with the "Pay via UPI" button; "I've paid" only comes after the pay link is opened.
+  payFirst: (o, upiId, payee) =>
+    `💳 *Order #${o.id}*\n${o.dish} · ${o.mode}\n\n*Amount: ₹${o.price}*\n\nTap *Pay ₹${o.price} via UPI* below to pay in GPay, PhonePe or Paytm.\n\nPaying by hand to UPI ID *${upiId}* (${payee})? Type *paid* here after paying.`,
+  afterPay: (o) => ({
+    text: `Done paying ₹${o.price} for order #${o.id}? Tap *✅ I've paid* and the restaurant will check it.`,
+    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
+  }),
   pay: (o, upiId, payee) => ({
     text: `💳 *Order #${o.id}*\n${o.dish} · ${o.mode}\n\n*Amount: ₹${o.price}*\n\nPay from any UPI app (GPay, PhonePe, Paytm) to:\nUPI ID: *${upiId}*\nName: ${payee}\n\nAfter paying, tap *✅ I've paid*.`,
     buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
@@ -183,7 +190,7 @@ const orderMsg = {
       (o.address ? `\n\nCurrent: ${o.address}` : ""),
   }),
   owner: (o) => ({
-    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` +
+    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
       (o.location ? `\n📍 ${o.address ? o.address + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),

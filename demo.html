@@ -211,6 +211,13 @@ function newOrder(dishId, modeKey, from, name) {
 }
 const mapsLink = (lat, lng) => `https://maps.google.com/?q=${lat},${lng}`;
 const orderMsg = {
+  // Pay first: shown with the "Pay via UPI" button; "I've paid" only comes after the pay link is opened.
+  payFirst: (o, upiId, payee) =>
+    `💳 *Order #${o.id}*\n${o.dish} · ${o.mode}\n\n*Amount: ₹${o.price}*\n\nTap *Pay ₹${o.price} via UPI* below to pay in GPay, PhonePe or Paytm.\n\nPaying by hand to UPI ID *${upiId}* (${payee})? Type *paid* here after paying.`,
+  afterPay: (o) => ({
+    text: `Done paying ₹${o.price} for order #${o.id}? Tap *✅ I've paid* and the restaurant will check it.`,
+    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
+  }),
   pay: (o, upiId, payee) => ({
     text: `💳 *Order #${o.id}*\n${o.dish} · ${o.mode}\n\n*Amount: ₹${o.price}*\n\nPay from any UPI app (GPay, PhonePe, Paytm) to:\nUPI ID: *${upiId}*\nName: ${payee}\n\nAfter paying, tap *✅ I've paid*.`,
     buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
@@ -229,7 +236,7 @@ const orderMsg = {
       (o.address ? `\n\nCurrent: ${o.address}` : ""),
   }),
   owner: (o) => ({
-    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` +
+    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
       (o.location ? `\n📍 ${o.address ? o.address + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),
@@ -263,23 +270,25 @@ function bot(id){setTimeout(()=>{const s=typeof id==='string'?screen(id):id;if(s
  if(a.children.length)w.appendChild(a);chat.scrollTop=1e9},450)}
 const UPI_ID='coastal@upi',UPI_NAME=RESTAURANT,orders={},rows=[];let pending=null,editing=null;
 function tap(id,title){lockOld();add('me',fmt(title));const[k,a,b]=id.split(':');
- if(k==='done'){const o=newOrder(a,b,'919800012345','Demo customer');orders[o.id]=o;if(o.mode==='Delivery'){const s=orderMsg.location(o);return bot({text:s.text,buttons:[{id:'loc:'+o.id,title:'📍 Send location'}]})}return bot(orderMsg.pay(o,UPI_ID,UPI_NAME))}
- if(k==='addr_ok')return bot(orderMsg.pay(orders[a],UPI_ID,UPI_NAME));
+ if(k==='done'){const o=newOrder(a,b,'919800012345','Demo customer');orders[o.id]=o;if(o.mode==='Delivery'){const s=orderMsg.location(o);return bot({text:s.text,buttons:[{id:'loc:'+o.id,title:'📍 Send location'}]})}return bot(payScreen(o))}
+ if(k==='addr_ok')return bot(payScreen(orders[a]));
  if(k==='addr_edit'){editing=orders[a];return bot(orderMsg.typeAddress(orders[a]))}
  if(k==='loc'){chat.lastChild.remove();return openMap(orders[a])}
  if(k==='cancel'){orders[a].status='cancelled';return bot(orderMsg.cancelled(orders[a]))}
- if(k==='paid')return openUpi(orders[a]);
+ if(k==='paynow'){chat.lastChild.remove();return openUpi(orders[a])}
+ if(k==='paid'){pending=orders[a];return sendProof(null)}
  bot(id)}
 function openMap(o){const p=document.getElementById('panel');
  p.innerHTML=`<div class="upi"><b>Send location</b><div class="map"><span>📍</span></div><small>Demo map: drag in WhatsApp to pick the spot</small><button class="go" id="locok">Send this location</button></div>`;
  document.getElementById('sheet').classList.add('on');
  document.getElementById('locok').onclick=()=>{document.getElementById('sheet').classList.remove('on');o.location=mapsLink(12.8908,77.6038);o.place='12, 5th Cross, Vijaya Bank Layout, Bengaluru 560076';
   o.address=o.place;add('me','<div class="map sm"><span>📍</span></div>📍 Location');bot(orderMsg.confirmAddress(o))}}
+function payScreen(o){return{text:orderMsg.payFirst(o,UPI_ID,UPI_NAME),buttons:[{id:'paynow:'+o.id,title:`💳 Pay ₹${o.price} via UPI`}]}}
 function openUpi(o){const p=document.getElementById('panel');
  p.innerHTML=`<div class="upi"><div>Paying <b>${UPI_NAME}</b><br><small>${UPI_ID}</small></div><div class="amt">₹${o.price}</div><small>Order ${o.id} · demo UPI screen, no real money</small><button class="go" id="upiok">Pay ₹${o.price}</button><button class="no" id="upino">Go back</button></div>`;
  document.getElementById('sheet').classList.add('on');
- document.getElementById('upino').onclick=()=>{document.getElementById('sheet').classList.remove('on');bot(orderMsg.pay(o,UPI_ID,UPI_NAME))};
- document.getElementById('upiok').onclick=()=>{document.getElementById('sheet').classList.remove('on');pending=o;sendProof(null)}}
+ document.getElementById('upino').onclick=()=>{document.getElementById('sheet').classList.remove('on');bot(payScreen(o))};
+ document.getElementById('upiok').onclick=()=>{document.getElementById('sheet').classList.remove('on');add('me','<i>(paid in UPI app, back in WhatsApp)</i>');bot(orderMsg.afterPay(o))}}
 function sendProof(utr){if(!pending)return;const o=pending;pending=null;o.status='awaiting_owner';lockOld();bot(orderMsg.waiting(o));
  setTimeout(()=>{const s=orderMsg.owner(o);const w=add('own','<div class="lbl">📱 Restaurant owner\'s WhatsApp</div>'+fmt(s.text));const a=document.createElement('div');a.className='acts';
   s.buttons.forEach(b=>{const e=document.createElement('button');e.textContent=b.title;e.onclick=()=>ownerTap(b.id,o);a.appendChild(e)});w.appendChild(a);chat.scrollTop=1e9},1400)}
@@ -295,6 +304,7 @@ function openList(s){const p=document.getElementById('panel');p.innerHTML='<h3>'
  document.getElementById('sheet').classList.add('on')}
 function sendProofTyped(t){chat.lastChild.remove();sendProof(t)}
 function typed(){const i=document.getElementById('inp');const t=i.value.trim();if(!t)return;i.value='';lockOld();add('me',fmt(t));
+ if(['paid','done','i paid'].includes(t.toLowerCase())){const o=Object.values(orders).reverse().find(x=>x.status==='awaiting_payment');if(o){pending=o;return sendProof(null)}}
  if(editing){const o=editing;editing=null;o.address=t;return bot(orderMsg.confirmAddress(o))}const l=t.toLowerCase();const map={veg:'veg','1':'veg','non veg':'nonveg','nonveg':'nonveg','non-veg':'nonveg','2':'nonveg',seafood:'seafood',fish:'seafood',chicken:'chicken',mutton:'mutton'};
  if(map[l])return bot(map[l]);if(['hi','hii','hello','hey','menu','start','hai'].includes(l))return bot('main');
  setTimeout(()=>add('bot','<i>(No auto-reply here: staff read and answer free-text messages like addresses and guest counts.)</i>'),450)}

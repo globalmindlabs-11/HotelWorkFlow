@@ -17,7 +17,8 @@ Tap a dish → description + price     [🛒 Order this] [⬅️ More Seafood] [
 Order this →                         [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery]
 Delivery → [📍 Send location] (WhatsApp map) → bot shows the address  [✅ Confirm] [✏️ Update address] → Maps link + address saved
 Pick one → payment: [Pay ₹380 via UPI] opens GPay/PhonePe/Paytm with the amount filled in
-           (UPI ID also shown for paying by hand)            [✅ I've paid] [❌ Cancel order]
+           (UPI ID also shown; paying by hand? customer types "paid")
+After the pay link is opened → [✅ I've paid] [❌ Cancel order] appear (pay first, then confirm)
 I've paid → customer: "being checked by the restaurant"; owner's WhatsApp gets the order  [✅ Accept] [❌ Reject]
 Accept → row added to the Google Sheet + customer gets "✅ Order #CV… confirmed"
 Reject → customer is told the payment couldn't be confirmed
