@@ -69,11 +69,11 @@ async function setupFlows() {
   if (!WABA_ID) { console.log("WABA_ID not set: categories use photo cards + 'How many?' instead of the quantity form."); return; }
   try {
     const list = await graph("GET", `${WABA_ID}/flows?fields=id,name,status&limit=200`);
-    if (!list.ok) { console.error("Could not list WhatsApp Flows:", JSON.stringify(list.out).slice(0, 300)); return; }
+    if (!list.ok) console.error("Could not list WhatsApp Flows (will try to create them anyway):", JSON.stringify(list.out).slice(0, 300));
     for (const key of Object.keys(CATEGORIES)) {
       const json = flowJson(key);
       const name = `menu_${key}_${crypto.createHash("md5").update(JSON.stringify(json)).digest("hex").slice(0, 8)}`;
-      let f = (list.out.data || []).find((x) => x.name === name);
+      let f = ((list.ok && list.out.data) || []).find((x) => x.name === name);
       if (!f) {
         const made = await graph("POST", `${WABA_ID}/flows`, { name, categories: ["OTHER"], flow_json: JSON.stringify(json), publish: true });
         if (!made.ok || !made.out.id) { console.error(`Could not create the ${key} form:`, JSON.stringify(made.out).slice(0, 500)); continue; }
