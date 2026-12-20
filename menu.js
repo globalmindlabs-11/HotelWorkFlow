@@ -126,12 +126,18 @@ function findDish(id) {
 
 // ---- The flow. Each screen returns a platform-neutral message:
 // { text, buttons?: [{id,title}] (max 3), list?: {button, rows:[{id,title,description}]} }
-function screen(id) {
+// cart: the customer's cart, { dishId: quantity }. "order:<id>" adds one of that dish to it.
+function screen(id, cart = {}) {
   const [kind, arg, arg2] = id.split(":");
-  if (kind === "main" || !kind) return {
-    text: `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\nWhat would you like to have today?`,
-    buttons: [{ id: "veg", title: "🥬 Veg" }, { id: "nonveg", title: "🍗 Non-Veg" }, { id: "contact", title: "📞 Contact / Table" }],
-  };
+  if (kind === "main" || !kind) {
+    const n = cartCount(cart);
+    return {
+      text: `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\nWhat would you like to have today?` +
+        (n ? `\n\n🛒 Your cart: ${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)}` : ""),
+      buttons: [{ id: "veg", title: "🥬 Veg" }, { id: "nonveg", title: "🍗 Non-Veg" },
+        n ? { id: "cart", title: "🛒 View cart" } : { id: "contact", title: "📞 Contact / Table" }],
+    };
+  }
   if (kind === "nonveg") return {
     text: "🍗 *Non-Veg Menu*\n\nChoose a category:",
     buttons: [{ id: "seafood", title: "🐟 Seafood" }, { id: "chicken", title: "🍗 Chicken" }, { id: "mutton", title: "🐐 Mutton" }],
@@ -140,7 +146,7 @@ function screen(id) {
     const cat = CATEGORIES[kind];
     return {
       // Photo cards (carousel). The server sends these when every dish has a photo, else the list below.
-      cards: { text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Order* on the one you like.`,
+      cards: { text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Add to cart* on the ones you like.`,
                dishes: cat.dishes, back: cat.back },
       text: `${cat.emoji} *${cat.title}*\n\nTap *View dishes* and pick one to see details.`,
       list: { button: "View dishes", rows: cat.dishes.map((d) => ({ id: `dish:${d.id}`, title: d.name,
@@ -155,22 +161,34 @@ function screen(id) {
     return {
       image: d, // the server adds the dish photo on top of this message when one exists
       text: `${cat.emoji} *${d.name}*\n${d.desc}\n\n💰 Price: *₹${d.price}*`,
-      buttons: [{ id: `order:${d.id}`, title: "🛒 Order this" }, { id: arg.split("_")[0], title: `⬅️ More ${cat.title}`.slice(0, 20) }, { id: "main", title: "🏠 Main menu" }],
+      buttons: [{ id: `order:${d.id}`, title: "➕ Add to cart" }, { id: arg.split("_")[0], title: `⬅️ More ${cat.title}`.slice(0, 20) }, { id: "main", title: "🏠 Main menu" }],
     };
   }
-  if (kind === "order") {
-    const d = findDish(arg); if (!d) return screen("main");
+  if (kind === "order") { // add one of this dish to the cart
+    const d = findDish(arg); if (!d) return screen("main", cart);
     if (!d.available) return naScreen(d);
+    cart[d.id] = (cart[d.id] || 0) + 1;
+    return cartScreen(cart, `✅ Added *${d.name}*${cart[d.id] > 1 ? ` (now ${cart[d.id]})` : ""}`);
+  }
+  if (kind === "cart") return cartScreen(cart);
+  if (kind === "clear") { for (const k of Object.keys(cart)) delete cart[k];
+    return { text: "🗑️ Your cart is empty now.", buttons: [{ id: "main", title: "🏠 Main menu" }] }; }
+  if (kind === "checkout") {
+    const gone = dropUnavailable(cart);
+    if (!cartCount(cart)) return { text: (gone.length ? `😔 Sorry, ${gone.join(", ")} just became unavailable.\n\n` : "") + "🛒 Your cart is empty.",
+      buttons: [{ id: "main", title: "🏠 Main menu" }] };
     return {
-      text: `🛒 *${d.name}* · ₹${d.price}\n\nHow would you like it?`,
-      buttons: [{ id: `done:${d.id}:dine`, title: "🍽️ Dine-in" }, { id: `done:${d.id}:take`, title: "🥡 Takeaway" }, { id: `done:${d.id}:deliv`, title: "🛵 Delivery" }],
+      text: (gone.length ? `😔 Removed (not available now): ${gone.join(", ")}\n\n` : "") +
+        `🧾 *Your order*\n${cartLines(cart)}\n\n*Total: ₹${cartTotal(cart)}*\n\nHow would you like it?` +
+        (cartTotal(cart) > MIN_DELIVERY ? "" : `\n_(Delivery is for orders above ₹${MIN_DELIVERY}.)_`),
+      buttons: [{ id: "done:cart:dine", title: "🍽️ Dine-in" }, { id: "done:cart:take", title: "🥡 Takeaway" }, { id: "done:cart:deliv", title: "🛵 Delivery" }],
     };
   }
   if (kind === "mindeliv") {
-    const d = findDish(arg); if (!d) return screen("main");
+    const total = cartTotal(cart);
     return {
-      text: `🛵 *Delivery is for orders of ₹${MIN_DELIVERY} or more.*\n\n*${d.name}* is ₹${d.price}, so we can't deliver it on its own. You can still order it for *Takeaway* or *Dine-in*.`,
-      buttons: [{ id: `done:${d.id}:take`, title: "🥡 Takeaway" }, { id: `done:${d.id}:dine`, title: "🍽️ Dine-in" }, { id: arg.split("_")[0], title: "⬅️ Other dishes" }],
+      text: `🛵 *Delivery is for orders above ₹${MIN_DELIVERY}.*\n\nYour cart total is *₹${total}*. Add dishes worth ₹${MIN_DELIVERY + 1 - total} or more to get it delivered, or pick *Takeaway* or *Dine-in*.`,
+      buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "done:cart:take", title: "🥡 Takeaway" }, { id: "done:cart:dine", title: "🍽️ Dine-in" }],
     };
   }
   if (kind === "na") { const d = findDish(arg); return d ? naScreen(d) : screen("main"); }
@@ -182,25 +200,50 @@ function screen(id) {
 }
 
 // ---- Order + payment messages (the server keeps the order state).
-const MIN_DELIVERY = 500; // smallest order amount (₹) we deliver
+// ---- Cart
+const MIN_DELIVERY = 500; // delivery only when the cart total is MORE than this (₹)
+const cartItems = (cart) => Object.entries(cart).map(([id, qty]) => ({ d: findDish(id), qty })).filter((x) => x.d && x.qty > 0);
+const cartCount = (cart) => cartItems(cart).reduce((n, x) => n + x.qty, 0);
+const cartTotal = (cart) => cartItems(cart).reduce((s, x) => s + x.qty * x.d.price, 0);
+const cartLines = (cart) => cartItems(cart).map((x) => `${x.qty} × ${x.d.name} · ₹${x.qty * x.d.price}`).join("\n");
+const canDeliver = (cart) => cartTotal(cart) > MIN_DELIVERY;
+function dropUnavailable(cart) {
+  const gone = [];
+  for (const id of Object.keys(cart)) { const d = findDish(id); if (!d || !d.available) { if (d) gone.push(d.name); delete cart[id]; } }
+  return gone;
+}
+function cartScreen(cart, head) {
+  const n = cartCount(cart);
+  if (!n) return { text: "🛒 Your cart is empty. Pick a dish to add it.", buttons: [{ id: "main", title: "🏠 Main menu" }] };
+  return {
+    text: (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n*Total: ₹${cartTotal(cart)}*`,
+    buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
+  };
+}
+
 const MODES = { dine: "Dine-in", take: "Takeaway", deliv: "Delivery" };
-function newOrder(dishId, modeKey, from, name) {
-  const d = findDish(dishId); if (!d || !d.available) return null;
+// Turns the cart into an order and empties the cart. null if nothing in it can be ordered.
+function newOrder(cart, modeKey, from, name) {
+  dropUnavailable(cart);
+  if (!cartCount(cart)) return null;
   const id = "CV" + Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
-  return { id, from, name: name || "", dish: d.name, price: d.price, mode: MODES[modeKey] || "Dine-in",
+  const o = { id, from, name: name || "", dish: cartItems(cart).map((x) => `${x.qty} × ${x.d.name}`).join(", "),
+           lines: cartLines(cart), price: cartTotal(cart), mode: MODES[modeKey] || "Dine-in",
            status: "awaiting_payment", location: "", address: "", created: new Date().toISOString() };
+  for (const k of Object.keys(cart)) delete cart[k];
+  return o;
 }
 const mapsLink = (lat, lng) => `https://maps.google.com/?q=${lat},${lng}`;
 const orderMsg = {
   // Pay first: shown with the "Pay via UPI" button; "I've paid" only comes after the pay link is opened.
   payFirst: (o, upiId, payee) =>
-    `💳 *Order #${o.id}*\n${o.dish} · ${o.mode}\n\n*Amount: ₹${o.price}*\n\nTap *Pay ₹${o.price} via UPI* below to pay in GPay, PhonePe or Paytm.\n\nPaying by hand to UPI ID *${upiId}* (${payee})? Type *paid* here after paying.`,
+    `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nTap *Pay ₹${o.price} via UPI* below to pay in GPay, PhonePe or Paytm.\n\nPaying by hand to UPI ID *${upiId}* (${payee})? Type *paid* here after paying.`,
   afterPay: (o) => ({
     text: `Done paying ₹${o.price} for order #${o.id}? Tap *✅ I've paid* and the restaurant will check it.`,
     buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
   }),
   pay: (o, upiId, payee) => ({
-    text: `💳 *Order #${o.id}*\n${o.dish} · ${o.mode}\n\n*Amount: ₹${o.price}*\n\nPay from any UPI app (GPay, PhonePe, Paytm) to:\nUPI ID: *${upiId}*\nName: ${payee}\n\nAfter paying, tap *✅ I've paid*.`,
+    text: `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nPay from any UPI app (GPay, PhonePe, Paytm) to:\nUPI ID: *${upiId}*\nName: ${payee}\n\nAfter paying, tap *✅ I've paid*.`,
     buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
   }),
   waiting: (o) => ({ text: `🙏 Thank you! Your payment for order #${o.id} is being checked by the restaurant. You'll get a confirmation here in a few minutes.` }),
@@ -217,12 +260,12 @@ const orderMsg = {
       (o.address ? `\n\nCurrent: ${o.address}` : ""),
   }),
   owner: (o) => ({
-    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
+    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.lines || o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
       (o.location ? `\n📍 ${o.address ? o.address + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),
   confirmed: (o) => ({
-    text: `✅ *Payment received. Order #${o.id} confirmed!*\n\n${o.dish} · ₹${o.price}\n${o.mode}` +
+    text: `✅ *Payment received. Order #${o.id} confirmed!*\n\n${o.lines || o.dish}\n*Total: ₹${o.price}* · ${o.mode}` +
       (o.mode === "Delivery" ? "\n\n🛵 We'll deliver to the address you confirmed." : o.mode === "Takeaway" ? "\n\n🥡 Ready in about 20 minutes. Show this order number at the counter." : "\n\n🪑 Show this order number to our staff when you arrive.") +
       `\n\nThank you for choosing ${RESTAURANT}! 🙏`,
     buttons: [{ id: "main", title: "🏠 Order more" }],
@@ -234,4 +277,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal };

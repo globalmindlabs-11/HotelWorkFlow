@@ -1,5 +1,5 @@
 // Coastal Vaibhava WhatsApp menu bot (WhatsApp Cloud API webhook). Node 18+, no dependencies.
-// Flow: menu → dish → Dine-in/Takeaway/Delivery → UPI payment → customer sends UTR or screenshot
+// Flow: menu → add dishes to the cart → checkout → Dine-in/Takeaway/Delivery (above ₹500) → UPI payment → owner accepts → Google Sheet
 //       → owner gets Accept/Reject on WhatsApp → Accept writes the order to Google Sheets.
 // Env vars: VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET (recommended),
 //           OWNER_NUMBER (e.g. 919876543210), UPI_ID, UPI_NAME, PUBLIC_URL (this server's https URL),
@@ -8,7 +8,7 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
@@ -45,7 +45,7 @@ function toCarousel(to, c) {
       header: { type: "image", image: { link: photos[i] } },
       body: { text: (d.available ? `*${d.name}* · ₹${d.price}\n${d.desc}` : `*${d.name}* · ₹${d.price}\n*${NA}*`).slice(0, 160) },
       action: { buttons: [
-        d.available ? { type: "quick_reply", quick_reply: { id: `order:${d.id}`, title: "🛒 Order" } }
+        d.available ? { type: "quick_reply", quick_reply: { id: `order:${d.id}`, title: "➕ Add to cart" } }
                     : { type: "quick_reply", quick_reply: { id: `na:${d.id}`, title: NA } },
         { type: "quick_reply", quick_reply: { id: c.back, title: "⬅️ Back" } },
       ] },
@@ -182,6 +182,8 @@ async function reverseGeocode(lat, lng) {
 
 // Pay first: with PUBLIC_URL the customer only gets the Pay button; "I've paid" is sent once they open the
 // pay link (or they type "paid" after paying by hand). Without PUBLIC_URL, the old message with buttons is used.
+const carts = new Map(); // customer number → { dishId: quantity }
+const cartOf = (n) => { if (!carts.has(n)) carts.set(n, {}); return carts.get(n); };
 const lastOrder = new Map(); // customer number → latest order id
 async function askPayment(to, o) {
   lastOrder.set(to, o.id);
@@ -197,7 +199,7 @@ async function markPaid(from, o, via) {
 }
 const GREETINGS = ["hi", "hii", "hello", "hey", "menu", "start", "hai"];
 const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "non-veg": "nonveg", "2": "nonveg",
-                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton" };
+                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton", cart: "cart", checkout: "checkout" };
 
 async function handle(msg, name) {
   const from = msg.from;
@@ -234,9 +236,9 @@ async function handle(msg, name) {
 
   // Customer picks Dine-in / Takeaway / Delivery → create order, ask for payment
   if (kind === "done") {
-    const dd = findDish(a);
-    if (b === "deliv" && dd && dd.available && dd.price < MIN_DELIVERY) return say(from, screen(`mindeliv:${a}`));
-    const o = newOrder(a, b, from, name); if (!o) return say(from, screen(findDish(a) ? `na:${a}` : "main"));
+    const cart = cartOf(from);
+    if (b === "deliv" && !canDeliver(cart) && Object.keys(cart).length) return say(from, screen("mindeliv", cart));
+    const o = newOrder(cart, b, from, name); if (!o) return say(from, screen("cart", cart));
     orders.set(o.id, o);
     if (o.mode === "Delivery") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
     return askPayment(from, o);
@@ -282,10 +284,10 @@ async function handle(msg, name) {
   }
 
   // Menu browsing
-  if (tapped) return say(from, screen(tapped));
+  if (tapped) return say(from, screen(tapped, cartOf(from)));
   const t = text.toLowerCase();
-  if (TYPED[t]) return say(from, screen(TYPED[t]));
-  if (GREETINGS.includes(t)) return say(from, screen("main"));
+  if (TYPED[t]) return say(from, screen(TYPED[t], cartOf(from)));
+  if (GREETINGS.includes(t)) return say(from, screen("main", cartOf(from)));
   // Anything else (address, guest count) is left for staff to read in the chat.
 }
 

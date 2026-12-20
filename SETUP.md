@@ -13,8 +13,9 @@ Hi
    │   ├─ 🍗 Chicken ─── list: Chicken Ghee Roast, Sukka, Kori Rotti, Gassi, Biryani ...
    │   └─ 🐐 Mutton ──── list: Mutton Ghee Roast, Sukka, Pepper Fry, Chops, Biryani ...
    └─ 📞 Contact / Table: address, timings, table booking
-Tap a dish → description + price     [🛒 Order this] [⬅️ More Seafood] [🏠 Main menu]
-Order this →                         [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery]
+Tap a dish → description + price     [➕ Add to cart] [⬅️ More Seafood] [🏠 Main menu]
+Add to cart → cart with total        [➕ Add more dishes] [✅ Checkout] [🗑️ Clear cart]
+Checkout →                           [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery (total above ₹500)]
 Delivery → [📍 Send location] (WhatsApp map) → bot shows the address  [✅ Confirm] [✏️ Update address] → Maps link + address saved
 Pick one → payment: [Pay ₹380 via UPI] opens GPay/PhonePe/Paytm with the amount filled in
            (UPI ID also shown; paying by hand? customer types "paid")
@@ -92,7 +93,7 @@ The script also keeps a **Menu** tab (created by itself the first time the bot s
 
 ### Step 4. Demo
 1. **Owner first:** from the `OWNER_NUMBER` WhatsApp, send **Hi** to the bot. WhatsApp only lets a business message someone who wrote to it in the last 24 hours, so the owner must message the bot once a day (e.g. when the restaurant opens). Otherwise the Accept/Reject message can't reach them.
-2. From another allowed WhatsApp number, send **Hi** and tap: Non-Veg > Seafood > View dishes > Prawns Ghee Roast > Order this > Takeaway.
+2. From another allowed WhatsApp number, send **Hi** and tap: Non-Veg > Seafood > View dishes > Prawns Ghee Roast > Add to cart > Checkout > Takeaway. (Typing **cart** shows the cart any time.)
 3. Tap **Pay ₹… via UPI**, pay (₹1 dishes are handy for testing: set a price to 1 in `menu.js`), go back, tap **I've paid**.
 4. On the owner's phone, tap **Accept**. The row appears in the Google Sheet and the customer gets the confirmation.
 
@@ -103,6 +104,9 @@ Both numbers must be in the test number's **To** list (Step 1).
 If nothing comes back, check **Logs** on Render. `401` means the token expired (get a new one in API Setup). `131030` means the sender isn't in the **To** list from Step 1.
 
 ---
+
+## Delivery minimum
+Delivery is only offered when the cart total is above ₹500. Below that, the customer is told how much more to add, or can pick Takeaway or Dine-in. Change `MIN_DELIVERY` in `menu.js` to move the limit. In the Google Sheet, the Dish column lists every dish with its quantity, e.g. `2 × Crab Sukka, 1 × Neer Dosa (4 pcs)`, and Amount is the total.
 
 ## Owner: marking dishes Not Available
 From the owner's WhatsApp (the `OWNER_NUMBER`), send the bot:
@@ -129,7 +133,7 @@ Customers then see the dish photo in grey with **NOT AVAILABLE** on it, the card
 ---
 
 ## Dish photos
-When a customer opens Veg, Seafood, Chicken or Mutton, the dishes arrive as swipeable photo cards, each with name, price and **🛒 Order** / **⬅️ Back** buttons. (If WhatsApp ever refuses the cards, the bot falls back to the plain list automatically.) Every dish already has a free stock photo from Unsplash.
+When a customer opens Veg, Seafood, Chicken or Mutton, the dishes arrive as swipeable photo cards, each with name, price and **➕ Add to cart** / **⬅️ Back** buttons. (If WhatsApp ever refuses the cards, the bot falls back to the plain list automatically.) Every dish already has a free stock photo from Unsplash.
 
 To use the restaurant's real photos instead:
 1. Name each photo as listed in `images/README.md`, e.g. `prawns-ghee-roast.jpg` (JPG or PNG, under 5 MB).
