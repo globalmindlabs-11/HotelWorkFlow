@@ -76,7 +76,13 @@ async function setupFlows() {
       let f = ((list.ok && list.out.data) || []).find((x) => x.name === name);
       if (!f) {
         const made = await graph("POST", `${WABA_ID}/flows`, { name, categories: ["OTHER"], flow_json: JSON.stringify(json), publish: true });
-        if (!made.ok || !made.out.id) { console.error(`Could not create the ${key} form:`, JSON.stringify(made.out).slice(0, 500)); continue; }
+        if (!made.ok || !made.out.id) {
+          // "Flow was created, but publishing failed": use it as a draft form (Meta allows sending drafts).
+          const id = ((made.out.error && made.out.error.error_user_msg) || "").match(/Flow ID: (\d+)/);
+          console.error(`Could not ${id ? "publish" : "create"} the ${key} form:`, JSON.stringify(made.out).slice(0, 500));
+          if (!id) continue;
+          made.out = { id: id[1], success: false };
+        }
         if (made.out.validation_errors && made.out.validation_errors.length) console.error(`${key} form check:`, JSON.stringify(made.out.validation_errors).slice(0, 500));
         f = { id: made.out.id, status: made.out.success ? "PUBLISHED" : "DRAFT" };
         if (f.status !== "PUBLISHED") { const p = await graph("POST", `${f.id}/publish`); if (p.ok) f.status = "PUBLISHED"; }
