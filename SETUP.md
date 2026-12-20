@@ -105,14 +105,11 @@ If nothing comes back, check **Logs** on Render. `401` means the token expired (
 
 ---
 
-## Step 5. Quantity form (about 2 minutes)
-When a customer taps Veg, Seafood, Chicken or Mutton, a form opens inside WhatsApp with a quantity box (0 to 10) for every dish. They set several dishes at once and tap **Add to cart**. Not Available dishes are hidden from the form and listed at the top. No CSV or Commerce Manager is needed: the bot creates the four forms on your WhatsApp account by itself.
+## Adding several dishes at once
+Customers can type their order in one message, e.g. **2 prawns ghee roast, 1 neer dosa** or **crab sukka x2 and 3 chicken biryani**. Part of a name is enough. If it matches several dishes (e.g. just "biryani"), the bot lists them and asks for the full name. Not Available dishes are left out with a note. The photo cards' **➕ Add to cart** still asks *How many?* for one dish.
 
-1. In Meta's **WhatsApp > API Setup** page, copy the **WhatsApp Business Account ID** (shown next to the phone number ID).
-2. On Render add `WABA_ID` with that number. Render restarts.
-3. In Render's **Logs** you should see `Quantity form for seafood: ... (PUBLISHED)` for each category. If you see an error instead, send it to me. The token needs the `whatsapp_business_management` permission (the permanent token from the "going live" steps has it).
-
-Without `WABA_ID`, or if WhatsApp refuses the form, the bot keeps the photo cards, and **➕ Add to cart** asks *How many?* for one dish at a time.
+## Optional later: quantity form (WhatsApp Flow)
+The code can also open a quantity form inside WhatsApp (set `WABA_ID` on Render). Meta only allows it once the business passes its integrity checks, which usually means **Business verification** (Business settings > Security Centre). Until then Meta answers "Blocked by Integrity" and the bot quietly uses the photo cards and typed orders instead. Leave `WABA_ID` unset until the business is verified.
 
 ## Opening hours
 Orders are taken from **12 PM to 12 AM (midnight)** (India time) every day. Outside those hours customers get: *"Currently the restaurant is not accepting orders, as it's outside our working hours. We take orders every day from 12 PM to 12 AM."* An order that's already being paid or delivered can still finish, and the owner's commands always work.

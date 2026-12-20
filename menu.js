@@ -146,9 +146,9 @@ function screen(id, cart = {}) {
     const cat = CATEGORIES[kind];
     return {
       // Photo cards (carousel). The server sends these when every dish has a photo, else the list below.
-      cards: { key: kind, title: `${cat.emoji} ${cat.title}`, text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Add to cart* on the ones you like.`,
+      cards: { key: kind, title: `${cat.emoji} ${cat.title}`, text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Add to cart* on the ones you like.` + ORDER_TIP,
                dishes: cat.dishes, back: cat.back },
-      text: `${cat.emoji} *${cat.title}*\n\nTap *View dishes* and pick one to see details.`,
+      text: `${cat.emoji} *${cat.title}*\n\nTap *View dishes* and pick one to see details.` + ORDER_TIP,
       list: { button: "View dishes", rows: cat.dishes.map((d) => ({ id: `dish:${d.id}`, title: d.name,
         description: (d.available ? `₹${d.price} · ${d.desc}` : `${NA} · ₹${d.price}`).slice(0, 72) })) },
     };
@@ -274,6 +274,49 @@ function fromFlow(cart, r) {
   if (!added) return { text: sorry + "No dishes were picked. Set a quantity above 0 to add a dish.", buttons: [{ id: catKeyOf(cat), title: `⬅️ ${cat.title}`.slice(0, 20) }, { id: "main", title: "🏠 Main menu" }] };
   return cartScreen(cart, sorry + `✅ Added ${added} item${added > 1 ? "s" : ""}`);
 }
+// ---- Typed orders: "2 prawns ghee roast, 1 neer dosa" or "crab sukka x2 and 3 chapati"
+const NUMWORDS = { one: 1, two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10 };
+const norm = (s) => s.toLowerCase().replace(/\(.*?\)/g, " ").replace(/[^a-z0-9 ]/g, " ").replace(/\s+/g, " ").trim();
+function findByName(q) {
+  const all = allDishes(); const words = q.split(" ").filter((w) => w.length >= 3);
+  if (!words.length) return [];
+  const exact = all.filter((d) => norm(d.name) === q); if (exact.length) return exact;
+  // every typed word must start a word of the dish name ("prawn" finds "Prawns")
+  return all.filter((d) => { const dw = norm(d.name).split(" "); return words.every((w) => dw.some((x) => x.startsWith(w) || w.startsWith(x) && x.length >= 4)); });
+}
+function parseOrder(text) {
+  const out = { items: [], unclear: [] };
+  for (let part of text.split(/,|\n|;|\band\b|&|\+/i)) {
+    part = norm(part); if (!part) continue;
+    let n = 1; let m;
+    if ((m = part.match(/^(\d{1,2})\s*x?\s+(.*)$/)) || (m = part.match(/^(\d{1,2})x(.*)$/))) { n = +m[1]; part = m[2]; }
+    else if ((m = part.match(/^(.*?)\s*x?\s*(\d{1,2})$/)) && m[1]) { n = +m[2]; part = m[1].replace(/\s*x$/, ""); }
+    else if ((m = part.match(/^(one|two|three|four|five|six|seven|eight|nine|ten)\s+(.*)$/))) { n = NUMWORDS[m[1]]; part = m[2]; }
+    part = part.replace(/\b(plate|plates|pcs|pc|nos|no|of|please|pls|i want|want|order)\b/g, " ").replace(/\s+/g, " ").trim();
+    const found = findByName(part);
+    if (found.length === 1 && n > 0) out.items.push([found[0], Math.min(n, 50)]);
+    else out.unclear.push({ text: part, options: found.slice(0, 5) });
+  }
+  return out;
+}
+// Returns a reply screen, or null when the text doesn't look like an order at all.
+function typedOrder(cart, text) {
+  const p = parseOrder(text);
+  if (!p.items.length && !p.unclear.some((u) => u.options.length)) return null;
+  const added = [], na = [];
+  for (const [d, n] of p.items) {
+    if (!d.available) { na.push(d.name); continue; }
+    cart[d.id] = (cart[d.id] || 0) + n; added.push(`${n} × ${d.name}`);
+  }
+  const notes = [];
+  if (na.length) notes.push(`😔 Not available right now: ${na.join(", ")}`);
+  for (const u of p.unclear) notes.push(u.options.length ? `🤔 "${u.text}" could be: ${u.options.map((d) => d.name).join(", ")}. Please type the full name.` : `🤔 I couldn't find "${u.text}" on the menu.`);
+  const note = notes.length ? "\n\n" + notes.join("\n") : "";
+  if (!added.length) return { text: notes.join("\n") + `\n\nType like this: *2 prawns ghee roast, 1 neer dosa*`, buttons: [{ id: "main", title: "🏠 Main menu" }, ...(cartCount(cart) ? [{ id: "cart", title: "🛒 View cart" }] : [])] };
+  return cartScreen(cart, `✅ Added ${added.join(", ")}${note}`);
+}
+const ORDER_TIP = "\n\n✍️ Want several dishes at once? Just type them, e.g. *2 prawns ghee roast, 1 neer dosa*";
+
 const catKeyOf = (cat) => Object.keys(CATEGORIES).find((k) => CATEGORIES[k] === cat);
 
 // ---- Opening hours (India time). Change here, or set OPEN_TIME / CLOSE_TIME on the server.
@@ -347,4 +390,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder };

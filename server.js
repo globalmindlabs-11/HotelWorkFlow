@@ -9,7 +9,7 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
@@ -133,7 +133,12 @@ async function send(payload) {
 }
 async function say(to, s) {
   const form = s.cards && toFlow(to, s.cards);
-  if (form && await send(form)) return true; // falls back to the photo cards if the form is refused
+  if (form) {
+    if (await send(form)) return true;
+    // Refused (e.g. "Blocked by Integrity" until the business is verified): stop trying until the next restart.
+    for (const k of Object.keys(flows)) delete flows[k];
+    console.error("Quantity forms switched off until the next restart; using photo cards instead.");
+  }
   const carousel = s.cards && toCarousel(to, s.cards);
   if (carousel && await send(carousel)) return true; // falls back to the text list if the carousel is refused
   return send(toWhatsApp(to, s));
@@ -355,6 +360,9 @@ async function handle(msg, name) {
   const t = text.toLowerCase();
   if (TYPED[t]) return say(from, screen(TYPED[t], cartOf(from)));
   if (GREETINGS.includes(t)) return say(from, screen("main", cartOf(from)));
+  // A typed order: "2 prawns ghee roast, 1 neer dosa"
+  const typedReply = text && typedOrder(cartOf(from), text);
+  if (typedReply) return say(from, typedReply);
   // Anything else (address, guest count) is left for staff to read in the chat.
 }
 
