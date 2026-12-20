@@ -15,6 +15,7 @@ Hi
    └─ 📞 Contact / Table: address, timings, table booking
 Tap a dish → description + price     [🛒 Order this] [⬅️ More Seafood] [🏠 Main menu]
 Order this →                         [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery]
+Delivery → bot asks for the location ([📍 Send location] opens WhatsApp's map picker); a Google Maps link is saved
 Pick one → payment: [Pay ₹380 via UPI] opens GPay/PhonePe/Paytm with the amount filled in
            (UPI ID also shown for paying by hand)            [✅ I've paid] [❌ Cancel order]
 I've paid → customer: "being checked by the restaurant"; owner's WhatsApp gets the order  [✅ Accept] [❌ Reject]
@@ -76,7 +77,7 @@ Render's free tier sleeps after 15 idle minutes, so the first reply after a paus
 3. **Deploy > New deployment**, type **Web app**. Execute as **Me**, Who has access **Anyone**. Click **Deploy** and allow access.
 4. Copy the **Web app URL** (ends in `/exec`) into `SHEET_WEBHOOK_URL` on Render.
 
-Each accepted order adds a row: Order ID, time, customer name, phone, dish, amount, mode, status. The header row is added on the first order.
+Each accepted order adds a row: Order ID, time, customer name, phone, dish, amount, mode, status, and the Google Maps link of the delivery location. The header row is added on the first order.
 
 ### Step 3. Connect the webhook
 1. Meta app: **WhatsApp > Configuration > Webhook > Edit**.

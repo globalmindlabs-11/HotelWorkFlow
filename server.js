@@ -8,7 +8,7 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
@@ -19,6 +19,7 @@ const owner = OWNER_NUMBER.replace(/\D/g, "");
 
 // Orders live in memory: fine for a demo. A restart clears unfinished orders (accepted ones are in the sheet).
 const orders = new Map();        // order id → order
+const awaitingLocation = new Map(); // customer number → order id (delivery orders)
 
 // ---------- Dish photos ----------
 // Put photos in the images/ folder named after the dish, e.g. images/prawns-ghee-roast.jpg (JPG or PNG, under 5 MB).
@@ -52,6 +53,8 @@ function toCarousel(to, c) {
 // ---------- WhatsApp sending ----------
 function toWhatsApp(to, s) {
   const base = { messaging_product: "whatsapp", recipient_type: "individual", to };
+  if (s.locationRequest) return { ...base, type: "interactive", interactive: {
+    type: "location_request_message", body: { text: s.text }, action: { name: "send_location" } } };
   const photo = s.image && photoUrl(s.image);
   if (photo && s.buttons) return { ...base, type: "interactive", interactive: {
     type: "button", header: { type: "image", image: { link: photo } }, body: { text: s.text },
@@ -95,6 +98,10 @@ async function saveToSheet(o) {
 }
 
 // ---------- Conversation ----------
+async function askPayment(to, o) {
+  if (PUBLIC_URL) await payButton(to, o);
+  return say(to, orderMsg.pay(o, UPI_ID, UPI_NAME));
+}
 const GREETINGS = ["hi", "hii", "hello", "hey", "menu", "start", "hai"];
 const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "non-veg": "nonveg", "2": "nonveg",
                 seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton" };
@@ -126,9 +133,20 @@ async function handle(msg, name) {
   if (kind === "done") {
     const o = newOrder(a, b, from, name); if (!o) return say(from, screen("main"));
     orders.set(o.id, o);
-    if (PUBLIC_URL) await payButton(from, o);
-    return say(from, orderMsg.pay(o, UPI_ID, UPI_NAME));
+    if (o.mode === "Delivery") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
+    return askPayment(from, o);
   }
+
+  // Delivery: customer shares a location (pin on the map or current location) → then payment
+  const locId = awaitingLocation.get(from);
+  if (locId && msg.type === "location") {
+    const o = orders.get(locId); awaitingLocation.delete(from);
+    const l = msg.location;
+    o.location = mapsLink(l.latitude, l.longitude);
+    o.place = [l.name, l.address].filter(Boolean).join(", ");
+    return askPayment(from, o);
+  }
+  if (locId && !tapped && !GREETINGS.includes(text.toLowerCase())) return say(from, orderMsg.location(orders.get(locId)));
   if (kind === "paid" || kind === "cancel") {
     const o = orders.get(a);
     if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
