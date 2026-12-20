@@ -17,8 +17,7 @@ Tap a dish → description + price     [🛒 Order this] [⬅️ More Seafood] [
 Order this →                         [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery]
 Pick one → payment: [Pay ₹380 via UPI] opens GPay/PhonePe/Paytm with the amount filled in
            (UPI ID also shown for paying by hand)            [✅ I've paid] [❌ Cancel order]
-I've paid → bot asks for the 12-digit UPI ref (UTR) or a screenshot
-Customer sends it → owner's WhatsApp gets the order          [✅ Accept] [❌ Reject]
+I've paid → customer: "being checked by the restaurant"; owner's WhatsApp gets the order  [✅ Accept] [❌ Reject]
 Accept → row added to the Google Sheet + customer gets "✅ Order #CV… confirmed"
 Reject → customer is told the payment couldn't be confirmed
 ```
@@ -77,7 +76,7 @@ Render's free tier sleeps after 15 idle minutes, so the first reply after a paus
 3. **Deploy > New deployment**, type **Web app**. Execute as **Me**, Who has access **Anyone**. Click **Deploy** and allow access.
 4. Copy the **Web app URL** (ends in `/exec`) into `SHEET_WEBHOOK_URL` on Render.
 
-Each accepted order adds a row: Order ID, time, customer name, phone, dish, amount, mode, UPI ref, status. The header row is added on the first order.
+Each accepted order adds a row: Order ID, time, customer name, phone, dish, amount, mode, status. The header row is added on the first order.
 
 ### Step 3. Connect the webhook
 1. Meta app: **WhatsApp > Configuration > Webhook > Edit**.
@@ -88,7 +87,7 @@ Each accepted order adds a row: Order ID, time, customer name, phone, dish, amou
 ### Step 4. Demo
 1. **Owner first:** from the `OWNER_NUMBER` WhatsApp, send **Hi** to the bot. WhatsApp only lets a business message someone who wrote to it in the last 24 hours, so the owner must message the bot once a day (e.g. when the restaurant opens). Otherwise the Accept/Reject message can't reach them.
 2. From another allowed WhatsApp number, send **Hi** and tap: Non-Veg > Seafood > View dishes > Prawns Ghee Roast > Order this > Takeaway.
-3. Tap **Pay ₹… via UPI**, pay (₹1 dishes are handy for testing: set a price to 1 in `menu.js`), go back, tap **I've paid**, send the UTR.
+3. Tap **Pay ₹… via UPI**, pay (₹1 dishes are handy for testing: set a price to 1 in `menu.js`), go back, tap **I've paid**.
 4. On the owner's phone, tap **Accept**. The row appears in the Google Sheet and the customer gets the confirmation.
 
 Both numbers must be in the test number's **To** list (Step 1).

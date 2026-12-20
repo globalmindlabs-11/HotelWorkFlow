@@ -19,7 +19,6 @@ const owner = OWNER_NUMBER.replace(/\D/g, "");
 
 // Orders live in memory: fine for a demo. A restart clears unfinished orders (accepted ones are in the sheet).
 const orders = new Map();        // order id → order
-const awaitingProof = new Map(); // customer number → order id
 
 // ---------- Dish photos ----------
 // Put photos in the images/ folder named after the dish, e.g. images/prawns-ghee-roast.jpg (JPG or PNG, under 5 MB).
@@ -134,20 +133,10 @@ async function handle(msg, name) {
     const o = orders.get(a);
     if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
     if (kind === "cancel") { o.status = "cancelled"; return say(from, orderMsg.cancelled(o)); }
-    o.status = "awaiting_proof"; awaitingProof.set(from, o.id);
-    return say(from, orderMsg.proof(o));
-  }
-
-  // Customer sends UTR or screenshot
-  const pendingId = awaitingProof.get(from);
-  if (pendingId && !tapped && !GREETINGS.includes(text.toLowerCase()) && (text || msg.type === "image")) {
-    const o = orders.get(pendingId); awaitingProof.delete(from);
+    // "I've paid" goes straight to the owner. A UPI link can't report back, so the owner checks their UPI app.
     o.status = "awaiting_owner";
-    o.utr = text || "";
     await say(from, orderMsg.waiting(o));
     if (!owner) return console.error("OWNER_NUMBER not set; order", o.id, "waits forever");
-    if (msg.type === "image") await send({ messaging_product: "whatsapp", to: owner, type: "image",
-      image: { id: msg.image.id, caption: `Payment screenshot for order #${o.id}` } });
     const ok = await say(owner, orderMsg.owner(o));
     if (!ok) console.error("Could not reach the owner. They must message this number once every 24 hours.");
     return;

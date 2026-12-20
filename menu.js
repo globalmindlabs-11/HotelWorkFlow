@@ -161,17 +161,16 @@ function newOrder(dishId, modeKey, from, name) {
   const d = findDish(dishId); if (!d) return null;
   const id = "CV" + Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
   return { id, from, name: name || "", dish: d.name, price: d.price, mode: MODES[modeKey] || "Dine-in",
-           status: "awaiting_payment", utr: "", created: new Date().toISOString() };
+           status: "awaiting_payment", created: new Date().toISOString() };
 }
 const orderMsg = {
   pay: (o, upiId, payee) => ({
     text: `💳 *Order #${o.id}*\n${o.dish} · ${o.mode}\n\n*Amount: ₹${o.price}*\n\nPay from any UPI app (GPay, PhonePe, Paytm) to:\nUPI ID: *${upiId}*\nName: ${payee}\n\nAfter paying, tap *✅ I've paid*.`,
     buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
   }),
-  proof: (o) => ({ text: `🧾 Please send the *UPI reference number* (12-digit UTR) or a *screenshot* of the ₹${o.price} payment for order #${o.id}.` }),
   waiting: (o) => ({ text: `🙏 Thank you! Your payment for order #${o.id} is being checked by the restaurant. You'll get a confirmation here in a few minutes.` }),
   owner: (o) => ({
-    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}\n🧾 UTR: ${o.utr || "screenshot sent"}\n\nCheck your UPI app for ₹${o.price}, then accept or reject.`,
+    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),
   confirmed: (o) => ({
