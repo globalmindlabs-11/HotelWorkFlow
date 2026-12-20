@@ -15,7 +15,7 @@ Hi
    └─ 📞 Contact / Table: address, timings, table booking
 Tap a dish → description + price     [➕ Add to cart] [⬅️ More Seafood] [🏠 Main menu]
 Add to cart → cart with total        [➕ Add more dishes] [✅ Checkout] [🗑️ Clear cart]
-Checkout →                           [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery (total above ₹500)]
+Checkout →                           [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery (total ₹500 or more)]
 Delivery → [📍 Send location] (WhatsApp map) → bot shows the address  [✅ Confirm] [✏️ Update address] → Maps link + address saved
 Pick one → payment: [Pay ₹380 via UPI] opens GPay/PhonePe/Paytm with the amount filled in
            (UPI ID also shown; paying by hand? customer types "paid")
@@ -106,7 +106,7 @@ If nothing comes back, check **Logs** on Render. `401` means the token expired (
 ---
 
 ## Delivery minimum
-Delivery is only offered when the cart total is above ₹500. Below that, the customer is told how much more to add, or can pick Takeaway or Dine-in. Change `MIN_DELIVERY` in `menu.js` to move the limit. In the Google Sheet, the Dish column lists every dish with its quantity, e.g. `2 × Crab Sukka, 1 × Neer Dosa (4 pcs)`, and Amount is the total.
+Delivery is only offered when the cart total is ₹500 or more. Below that, the customer is told how much more to add, or can pick Takeaway or Dine-in. Change `MIN_DELIVERY` in `menu.js` to move the limit. In the Google Sheet, the Dish column lists every dish with its quantity, e.g. `2 × Crab Sukka, 1 × Neer Dosa (4 pcs)`, and Amount is the total.
 
 ## Owner: marking dishes Not Available
 From the owner's WhatsApp (the `OWNER_NUMBER`), send the bot:

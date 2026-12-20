@@ -1,5 +1,5 @@
 // Coastal Vaibhava WhatsApp menu bot (WhatsApp Cloud API webhook). Node 18+, no dependencies.
-// Flow: menu → add dishes to the cart → checkout → Dine-in/Takeaway/Delivery (above ₹500) → UPI payment → owner accepts → Google Sheet
+// Flow: menu → add dishes to the cart → checkout → Dine-in/Takeaway/Delivery (₹500 or more) → UPI payment → owner accepts → Google Sheet
 //       → owner gets Accept/Reject on WhatsApp → Accept writes the order to Google Sheets.
 // Env vars: VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET (recommended),
 //           OWNER_NUMBER (e.g. 919876543210), UPI_ID, UPI_NAME, PUBLIC_URL (this server's https URL),

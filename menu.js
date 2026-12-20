@@ -180,14 +180,14 @@ function screen(id, cart = {}) {
     return {
       text: (gone.length ? `😔 Removed (not available now): ${gone.join(", ")}\n\n` : "") +
         `🧾 *Your order*\n${cartLines(cart)}\n\n*Total: ₹${cartTotal(cart)}*\n\nHow would you like it?` +
-        (cartTotal(cart) > MIN_DELIVERY ? "" : `\n_(Delivery is for orders above ₹${MIN_DELIVERY}.)_`),
+        (canDeliver(cart) ? "" : `\n_(Delivery is for orders of ₹${MIN_DELIVERY} or more.)_`),
       buttons: [{ id: "done:cart:dine", title: "🍽️ Dine-in" }, { id: "done:cart:take", title: "🥡 Takeaway" }, { id: "done:cart:deliv", title: "🛵 Delivery" }],
     };
   }
   if (kind === "mindeliv") {
     const total = cartTotal(cart);
     return {
-      text: `🛵 *Delivery is for orders above ₹${MIN_DELIVERY}.*\n\nYour cart total is *₹${total}*. Add dishes worth ₹${MIN_DELIVERY + 1 - total} or more to get it delivered, or pick *Takeaway* or *Dine-in*.`,
+      text: `🛵 *Delivery is for orders of ₹${MIN_DELIVERY} or more.*\n\nYour cart total is *₹${total}*. Add dishes worth ₹${MIN_DELIVERY - total} or more to get it delivered, or pick *Takeaway* or *Dine-in*.`,
       buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "done:cart:take", title: "🥡 Takeaway" }, { id: "done:cart:dine", title: "🍽️ Dine-in" }],
     };
   }
@@ -201,12 +201,12 @@ function screen(id, cart = {}) {
 
 // ---- Order + payment messages (the server keeps the order state).
 // ---- Cart
-const MIN_DELIVERY = 500; // delivery only when the cart total is MORE than this (₹)
+const MIN_DELIVERY = 500; // delivery only when the cart total is at least this (₹)
 const cartItems = (cart) => Object.entries(cart).map(([id, qty]) => ({ d: findDish(id), qty })).filter((x) => x.d && x.qty > 0);
 const cartCount = (cart) => cartItems(cart).reduce((n, x) => n + x.qty, 0);
 const cartTotal = (cart) => cartItems(cart).reduce((s, x) => s + x.qty * x.d.price, 0);
 const cartLines = (cart) => cartItems(cart).map((x) => `${x.qty} × ${x.d.name} · ₹${x.qty * x.d.price}`).join("\n");
-const canDeliver = (cart) => cartTotal(cart) > MIN_DELIVERY;
+const canDeliver = (cart) => cartTotal(cart) >= MIN_DELIVERY;
 function dropUnavailable(cart) {
   const gone = [];
   for (const id of Object.keys(cart)) { const d = findDish(id); if (!d || !d.available) { if (d) gone.push(d.name); delete cart[id]; } }
