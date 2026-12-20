@@ -106,6 +106,8 @@ If nothing comes back, check **Logs** on Render. `401` means the token expired (
 ---
 
 ## Adding several dishes at once
+After the welcome message the bot sends an **Open menu** button. It opens a page (on your Render link) with every dish, its photo and **+ / −** buttons. The customer sets all quantities and taps **Send to WhatsApp**; the whole order arrives in the chat as the cart, ready for Checkout. Not Available dishes show greyed out. It uses `PUBLIC_URL`, which is already set. Each customer gets their own private link; after a server restart they just send **Hi** for a new one.
+
 Customers can type their order in one message, e.g. **2 prawns ghee roast, 1 neer dosa** or **crab sukka x2 and 3 chicken biryani**. Part of a name is enough. If it matches several dishes (e.g. just "biryani"), the bot lists them and asks for the full name. Not Available dishes are left out with a note. The photo cards' **➕ Add to cart** still asks *How many?* for one dish.
 
 ## Optional later: quantity form (WhatsApp Flow)
