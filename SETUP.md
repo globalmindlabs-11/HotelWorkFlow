@@ -80,6 +80,10 @@ Render's free tier sleeps after 15 idle minutes, so the first reply after a paus
 
 Each accepted order adds a row: Order ID, time, customer name, phone, dish, amount, mode, status, and the Google Maps link of the delivery location (column "Address Location"). The header row is added on the first order.
 
+The script also keeps a **Menu** tab (created by itself the first time the bot starts) with every dish, its price and an **Available** column. You can change a price or type `No` under Available right in the sheet; the bot picks it up within a minute.
+
+**Already deployed the old script?** Paste the new `apps-script.gs`, then **Deploy > Manage deployments > ✏️ Edit > Version: New version > Deploy**. The `/exec` URL stays the same.
+
 ### Step 3. Connect the webhook
 1. Meta app: **WhatsApp > Configuration > Webhook > Edit**.
    - Callback URL: `https://<your-render-url>/webhook`
@@ -99,6 +103,18 @@ Both numbers must be in the test number's **To** list (Step 1).
 If nothing comes back, check **Logs** on Render. `401` means the token expired (get a new one in API Setup). `131030` means the sender isn't in the **To** list from Step 1.
 
 ---
+
+## Owner: marking dishes Not Available
+From the owner's WhatsApp (the `OWNER_NUMBER`), send the bot:
+
+| Send | What happens |
+|---|---|
+| `stock` | Pick a category, then tap a dish to switch it between ✅ Available and 🚫 Not Available |
+| `off crab sukka` | Marks Crab Sukka Not Available (part of the name is enough; the bot asks if it matches several) |
+| `on crab sukka` | Makes it available again |
+| `on all` / `off all` | Every dish on / off |
+
+Customers then see the dish photo in grey with **NOT AVAILABLE** on it, the card says 🚫 Not Available, and there is no Order button. A setting stays until the owner changes it (there is no automatic reset each morning). Your own photos in `images/` show Not Available in the card text only, not on the photo.
 
 ## After the owner says yes: going live on the restaurant's number
 1. **Permanent token:** business.facebook.com > Settings > System users > Add (Admin) > Assign assets (app + WhatsApp account) > Generate token with `whatsapp_business_messaging` and `whatsapp_business_management`. Replace `WHATSAPP_TOKEN` on Render.

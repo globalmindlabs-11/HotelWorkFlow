@@ -98,12 +98,26 @@ const unsplash = (id) => `https://images.unsplash.com/photo-${id}?w=800&h=600&fi
 
 // Give every dish a short stable id: veg_0, seafood_3 ...
 for (const [key, cat] of Object.entries(CATEGORIES)) {
-  cat.dishes = cat.dishes.map(([name, price, desc, img], i) => ({ id: `${key}_${i}`, name, price, desc, img,
+  cat.dishes = cat.dishes.map(([name, price, desc, img], i) => ({ id: `${key}_${i}`, name, price, desc, img, available: true,
     // Photo file name in the images/ folder, e.g. "prawns-ghee-roast.jpg". A 4th value in the dish line
     // (a full https link to a .jpg or .png) overrides it.
     slug: name.toLowerCase().replace(/\(.*?\)/g, "").trim().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") }));
   for (const d of cat.dishes) if (!d.img && PHOTOS[d.slug]) d.img = unsplash(PHOTOS[d.slug]);
 }
+
+const NA = "🚫 Not Available";
+const allDishes = () => Object.values(CATEGORIES).flatMap((c) => c.dishes);
+// Unsplash photos turn grey with "NOT AVAILABLE" written across them (imgix image settings).
+function photoFor(d) {
+  if (!d.img || d.available || !d.img.startsWith("https://images.unsplash.com/")) return d.img;
+  return d.img + "&sat=-100&exp=-15&txt=NOT%20AVAILABLE&txt-size=64&txt-color=ffffff&txt-align=middle%2Ccenter" +
+    "&txt-font=Helvetica%20Neue%2CBold&txt-shad=12&txt-pad=30";
+}
+const naScreen = (d) => {
+  const cat = CATEGORIES[d.id.split("_")[0]];
+  return { text: `😔 Sorry, *${d.name}* is not available right now.\nPlease pick another dish.`,
+           buttons: [{ id: cat ? d.id.split("_")[0] : "main", title: `⬅️ More ${cat ? cat.title : "dishes"}`.slice(0, 20) }, { id: "main", title: "🏠 Main menu" }] };
+};
 
 function findDish(id) {
   const key = id.split("_")[0];
@@ -129,12 +143,15 @@ function screen(id) {
       cards: { text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Order* on the one you like.`,
                dishes: cat.dishes, back: cat.back },
       text: `${cat.emoji} *${cat.title}*\n\nTap *View dishes* and pick one to see details.`,
-      list: { button: "View dishes", rows: cat.dishes.map((d) => ({ id: `dish:${d.id}`, title: d.name, description: `₹${d.price} · ${d.desc}` })) },
+      list: { button: "View dishes", rows: cat.dishes.map((d) => ({ id: `dish:${d.id}`, title: d.name,
+        description: (d.available ? `₹${d.price} · ${d.desc}` : `${NA} · ₹${d.price}`).slice(0, 72) })) },
     };
   }
   if (kind === "dish") {
     const d = findDish(arg); if (!d) return screen("main");
     const cat = CATEGORIES[arg.split("_")[0]];
+    if (!d.available) return { image: d, text: `${cat.emoji} *${d.name}*\n${d.desc}\n\n💰 ₹${d.price}\n\n*${NA}* right now.`,
+      buttons: [{ id: arg.split("_")[0], title: `⬅️ More ${cat.title}`.slice(0, 20) }, { id: "main", title: "🏠 Main menu" }] };
     return {
       image: d, // the server adds the dish photo on top of this message when one exists
       text: `${cat.emoji} *${d.name}*\n${d.desc}\n\n💰 Price: *₹${d.price}*`,
@@ -143,11 +160,13 @@ function screen(id) {
   }
   if (kind === "order") {
     const d = findDish(arg); if (!d) return screen("main");
+    if (!d.available) return naScreen(d);
     return {
       text: `🛒 *${d.name}* · ₹${d.price}\n\nHow would you like it?`,
       buttons: [{ id: `done:${d.id}:dine`, title: "🍽️ Dine-in" }, { id: `done:${d.id}:take`, title: "🥡 Takeaway" }, { id: `done:${d.id}:deliv`, title: "🛵 Delivery" }],
     };
   }
+  if (kind === "na") { const d = findDish(arg); return d ? naScreen(d) : screen("main"); }
   if (kind === "contact") return {
     text: `📞 *${RESTAURANT}*\n📍 Vijaya Bank Layout, Bilekahalli, Bengaluru\n🕛 12 noon – 4 pm, 7 pm – 10:45 pm\n\nTo reserve a table, reply with your name, date, time and number of guests. Our team will call you back.`,
     buttons: [{ id: "main", title: "🏠 Main menu" }],
@@ -158,7 +177,7 @@ function screen(id) {
 // ---- Order + payment messages (the server keeps the order state).
 const MODES = { dine: "Dine-in", take: "Takeaway", deliv: "Delivery" };
 function newOrder(dishId, modeKey, from, name) {
-  const d = findDish(dishId); if (!d) return null;
+  const d = findDish(dishId); if (!d || !d.available) return null;
   const id = "CV" + Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
   return { id, from, name: name || "", dish: d.name, price: d.price, mode: MODES[modeKey] || "Dine-in",
            status: "awaiting_payment", location: "", address: "", created: new Date().toISOString() };
@@ -207,4 +226,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA };

@@ -8,7 +8,7 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
@@ -30,7 +30,7 @@ function photoUrl(d) {
   if (PUBLIC_URL)
     for (const ext of ["jpg", "jpeg", "png"])
       if (fs.existsSync(path.join(IMG_DIR, `${d.slug}.${ext}`))) return `${PUBLIC_URL}/images/${d.slug}.${ext}`;
-  if (d.img && /^https:\/\//.test(d.img)) return d.img;
+  if (d.img && /^https:\/\//.test(d.img)) return photoFor(d); // greyed out + "NOT AVAILABLE" when sold out
   return null;
 }
 
@@ -43,9 +43,10 @@ function toCarousel(to, c) {
     action: { cards: c.dishes.map((d, i) => ({
       card_index: i, type: "cta_url",
       header: { type: "image", image: { link: photos[i] } },
-      body: { text: `*${d.name}* · ₹${d.price}\n${d.desc}`.slice(0, 160) },
+      body: { text: (d.available ? `*${d.name}* · ₹${d.price}\n${d.desc}` : `*${d.name}* · ₹${d.price}\n*${NA}*`).slice(0, 160) },
       action: { buttons: [
-        { type: "quick_reply", quick_reply: { id: `order:${d.id}`, title: "🛒 Order" } },
+        d.available ? { type: "quick_reply", quick_reply: { id: `order:${d.id}`, title: "🛒 Order" } }
+                    : { type: "quick_reply", quick_reply: { id: `na:${d.id}`, title: NA } },
         { type: "quick_reply", quick_reply: { id: c.back, title: "⬅️ Back" } },
       ] },
     })) } } };
@@ -98,6 +99,77 @@ async function saveToSheet(o) {
   } catch (e) { console.error("Sheet error:", e); return false; }
 }
 
+// ---------- Dish availability (owner control, saved in the sheet's "Menu" tab) ----------
+// The sheet keeps it across restarts; edits made in the sheet are picked up within a minute.
+let menuLoadedAt = 0;
+async function sheetCall(body) {
+  if (!SHEET_WEBHOOK_URL) return null;
+  try {
+    const res = await fetch(SHEET_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ secret: SHEET_SECRET, ...body }), signal: AbortSignal.timeout(10000) });
+    const out = await res.text();
+    try { return JSON.parse(out); } catch { return out; }
+  } catch (e) { console.error("Sheet call failed:", body.action, e.message); return null; }
+}
+async function loadMenu(force) {
+  if (!force && Date.now() - menuLoadedAt < 60000) return;
+  menuLoadedAt = Date.now();
+  const res = await sheetCall({ action: "menu",
+    dishes: allDishes().map((d) => ({ id: d.id, name: d.name, category: d.id.split("_")[0], price: d.price })) });
+  if (!res || !Array.isArray(res.rows)) return console.error("Menu tab not readable (update apps-script.gs?):", String(res).slice(0, 120));
+  for (const r of res.rows) {
+    const d = findDish(String(r.id || "")); if (!d) continue;
+    d.available = !/^(no|n|false|0|not available|sold out)$/i.test(String(r.available).trim());
+    if (Number(r.price) > 0) d.price = Number(r.price);
+  }
+}
+async function setAvailable(d, on) {
+  d.available = on;
+  const res = await sheetCall({ action: "setAvailable", id: d.id, available: on ? "Yes" : "No" });
+  if (SHEET_WEBHOOK_URL && !(res && res.ok)) console.error("Could not save availability to the sheet:", String(res).slice(0, 120));
+}
+
+// Owner's stock screens: categories → dishes with ✅/🚫 → tap to switch.
+const stockHome = () => ({
+  text: "🧾 *Stock control*\nPick a category, then tap a dish to switch it between ✅ Available and 🚫 Not Available.\n\nShortcuts: *off crab sukka*, *on crab sukka*, *on all*.",
+  list: { button: "Categories", rows: Object.entries(CATEGORIES).map(([k, c]) => {
+    const off = c.dishes.filter((d) => !d.available).length;
+    return { id: `stock:${k}`, title: `${c.emoji} ${c.title}`.slice(0, 24), description: off ? `${off} not available` : "All available" };
+  }) },
+});
+const stockCat = (k) => ({
+  text: `${CATEGORIES[k].emoji} *${CATEGORIES[k].title}*: tap a dish to switch it.`,
+  list: { button: "Dishes", rows: CATEGORIES[k].dishes.map((d) => ({ id: `toggle:${d.id}`, title: d.name.slice(0, 24),
+    description: d.available ? "✅ Available · tap to mark Not Available" : "🚫 Not Available · tap to make Available" })) },
+});
+function matchDish(q) {
+  q = q.toLowerCase().replace(/[^a-z0-9 ]/g, "").trim();
+  const all = allDishes();
+  return all.find((d) => d.name.toLowerCase() === q) || all.filter((d) => d.name.toLowerCase().includes(q));
+}
+async function ownerCommand(kind, a, text) {
+  if (kind === "stock") return say(owner, CATEGORIES[a] ? stockCat(a) : stockHome());
+  if (kind === "toggle") {
+    const d = findDish(a); if (!d) return say(owner, stockHome());
+    await setAvailable(d, !d.available);
+    await say(owner, { text: `${d.available ? "✅" : "🚫"} *${d.name}* is now ${d.available ? "Available" : "Not Available"}.` });
+    return say(owner, stockCat(a.split("_")[0]));
+  }
+  const m = text.toLowerCase().match(/^(on|off|available|not available)\s+(.+)$/);
+  if (!m) return false;
+  const on = m[1] === "on" || m[1] === "available";
+  if (m[2].trim() === "all") {
+    for (const d of allDishes()) if (d.available !== on) await setAvailable(d, on);
+    return say(owner, { text: on ? "✅ All dishes are Available again." : "🚫 All dishes are now Not Available." });
+  }
+  const found = matchDish(m[2]);
+  const list = Array.isArray(found) ? found : [found];
+  if (!list.length) return say(owner, { text: `I couldn't find a dish called "${m[2]}". Send *stock* to pick from the list.` });
+  if (list.length > 1) return say(owner, { text: `Which one? ${list.map((d) => d.name).join(", ")}. Type the full name.` });
+  await setAvailable(list[0], on);
+  return say(owner, { text: `${on ? "✅" : "🚫"} *${list[0].name}* is now ${on ? "Available" : "Not Available"}.` });
+}
+
 // ---------- Conversation ----------
 // Turn map coordinates into a street address (OpenStreetMap, free; fine for low volume).
 async function reverseGeocode(lat, lng) {
@@ -129,6 +201,7 @@ const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "
 
 async function handle(msg, name) {
   const from = msg.from;
+  await loadMenu();
   const tapped = msg.type === "interactive" ? (msg.interactive.button_reply || msg.interactive.list_reply || {}).id
     : msg.type === "button" ? msg.button?.payload : null; // carousel quick replies may arrive either way
   const text = msg.type === "text" ? msg.text.body.trim() : "";
@@ -150,9 +223,18 @@ async function handle(msg, name) {
     return say(owner, { text: saved ? `✅ Order #${o.id} accepted and added to the Google Sheet.` : `✅ Order #${o.id} accepted, but saving to the sheet FAILED. Please add it by hand.` });
   }
 
+  // Owner controls dish availability
+  if (owner && from === owner) {
+    const tl = text.toLowerCase();
+    if (kind === "stock" || kind === "toggle" || tl === "stock" || tl === "menu stock") {
+      return ownerCommand(kind === "toggle" || kind === "stock" ? kind : "stock", a, text);
+    }
+    if (/^(on|off|available|not available)\s+\S/i.test(text) && await ownerCommand("", "", text) !== false) return;
+  }
+
   // Customer picks Dine-in / Takeaway / Delivery → create order, ask for payment
   if (kind === "done") {
-    const o = newOrder(a, b, from, name); if (!o) return say(from, screen("main"));
+    const o = newOrder(a, b, from, name); if (!o) return say(from, screen(findDish(a) ? `na:${a}` : "main"));
     orders.set(o.id, o);
     if (o.mode === "Delivery") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
     return askPayment(from, o);
@@ -284,4 +366,4 @@ http.createServer((req, res) => {
   }
 
   res.writeHead(200); res.end("Coastal Vaibhava bot is running");
-}).listen(PORT, () => console.log(`Listening on ${PORT}`));
+}).listen(PORT, () => { console.log(`Listening on ${PORT}`); loadMenu(true); });
