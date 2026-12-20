@@ -161,7 +161,7 @@ function newOrder(dishId, modeKey, from, name) {
   const d = findDish(dishId); if (!d) return null;
   const id = "CV" + Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
   return { id, from, name: name || "", dish: d.name, price: d.price, mode: MODES[modeKey] || "Dine-in",
-           status: "awaiting_payment", location: "", created: new Date().toISOString() };
+           status: "awaiting_payment", location: "", address: "", created: new Date().toISOString() };
 }
 const mapsLink = (lat, lng) => `https://maps.google.com/?q=${lat},${lng}`;
 const orderMsg = {
@@ -174,14 +174,22 @@ const orderMsg = {
     text: `🛵 *Delivery for order #${o.id}*\n\nTap *Send location* below and pick your delivery spot on the map (or share your current location).`,
     locationRequest: true,
   }),
+  confirmAddress: (o) => ({
+    text: `📍 *Delivery address*\n${o.address || "(no street address found for this pin)"}\n\n🗺️ ${o.location}\n\nIs this address correct?`,
+    buttons: [{ id: `addr_ok:${o.id}`, title: "✅ Confirm" }, { id: `addr_edit:${o.id}`, title: "✏️ Update address" }],
+  }),
+  typeAddress: (o) => ({
+    text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.` +
+      (o.address ? `\n\nCurrent: ${o.address}` : ""),
+  }),
   owner: (o) => ({
     text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` +
-      (o.location ? `\n📍 ${o.place ? o.place + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
+      (o.location ? `\n📍 ${o.address ? o.address + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),
   confirmed: (o) => ({
     text: `✅ *Payment received. Order #${o.id} confirmed!*\n\n${o.dish} · ₹${o.price}\n${o.mode}` +
-      (o.mode === "Delivery" ? "\n\n🛵 We'll deliver to the location you shared." : o.mode === "Takeaway" ? "\n\n🥡 Ready in about 20 minutes. Show this order number at the counter." : "\n\n🪑 Show this order number to our staff when you arrive.") +
+      (o.mode === "Delivery" ? "\n\n🛵 We'll deliver to the address you confirmed." : o.mode === "Takeaway" ? "\n\n🥡 Ready in about 20 minutes. Show this order number at the counter." : "\n\n🪑 Show this order number to our staff when you arrive.") +
       `\n\nThank you for choosing ${RESTAURANT}! 🙏`,
     buttons: [{ id: "main", title: "🏠 Order more" }],
   }),

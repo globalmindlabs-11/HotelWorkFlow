@@ -20,6 +20,7 @@ const owner = OWNER_NUMBER.replace(/\D/g, "");
 // Orders live in memory: fine for a demo. A restart clears unfinished orders (accepted ones are in the sheet).
 const orders = new Map();        // order id → order
 const awaitingLocation = new Map(); // customer number → order id (delivery orders)
+const awaitingAddress = new Map();  // customer number → order id (typing a corrected address)
 
 // ---------- Dish photos ----------
 // Put photos in the images/ folder named after the dish, e.g. images/prawns-ghee-roast.jpg (JPG or PNG, under 5 MB).
@@ -98,6 +99,15 @@ async function saveToSheet(o) {
 }
 
 // ---------- Conversation ----------
+// Turn map coordinates into a street address (OpenStreetMap, free; fine for low volume).
+async function reverseGeocode(lat, lng) {
+  try {
+    const res = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=18&lat=${lat}&lon=${lng}`,
+      { headers: { "User-Agent": "restaurant-whatsapp-bot/1.0", "Accept-Language": "en" }, signal: AbortSignal.timeout(5000) });
+    return res.ok ? (await res.json()).display_name || null : null;
+  } catch (e) { console.error("Reverse geocode failed:", e.message); return null; }
+}
+
 async function askPayment(to, o) {
   if (PUBLIC_URL) await payButton(to, o);
   return say(to, orderMsg.pay(o, UPI_ID, UPI_NAME));
@@ -137,16 +147,31 @@ async function handle(msg, name) {
     return askPayment(from, o);
   }
 
-  // Delivery: customer shares a location (pin on the map or current location) → then payment
+  // Delivery: customer shares a location (pin on the map or current location) → show address to confirm
   const locId = awaitingLocation.get(from);
   if (locId && msg.type === "location") {
     const o = orders.get(locId); awaitingLocation.delete(from);
     const l = msg.location;
     o.location = mapsLink(l.latitude, l.longitude);
-    o.place = [l.name, l.address].filter(Boolean).join(", ");
-    return askPayment(from, o);
+    o.address = [l.name, l.address].filter(Boolean).join(", ") || await reverseGeocode(l.latitude, l.longitude) || "";
+    return say(from, orderMsg.confirmAddress(o));
   }
   if (locId && !tapped && !GREETINGS.includes(text.toLowerCase())) return say(from, orderMsg.location(orders.get(locId)));
+
+  // Confirm or update the address
+  if (kind === "addr_ok" || kind === "addr_edit") {
+    const o = orders.get(a);
+    if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
+    if (kind === "addr_ok") { awaitingAddress.delete(from); return askPayment(from, o); }
+    awaitingAddress.set(from, o.id);
+    return say(from, orderMsg.typeAddress(o));
+  }
+  const addrId = awaitingAddress.get(from);
+  if (addrId && text && !tapped && !GREETINGS.includes(text.toLowerCase())) {
+    const o = orders.get(addrId); awaitingAddress.delete(from);
+    o.address = text.slice(0, 300);
+    return say(from, orderMsg.confirmAddress(o));
+  }
   if (kind === "paid" || kind === "cancel") {
     const o = orders.get(a);
     if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));

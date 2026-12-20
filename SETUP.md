@@ -15,7 +15,7 @@ Hi
    └─ 📞 Contact / Table: address, timings, table booking
 Tap a dish → description + price     [🛒 Order this] [⬅️ More Seafood] [🏠 Main menu]
 Order this →                         [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery]
-Delivery → bot asks for the location ([📍 Send location] opens WhatsApp's map picker); a Google Maps link is saved
+Delivery → [📍 Send location] (WhatsApp map) → bot shows the address  [✅ Confirm] [✏️ Update address] → Maps link + address saved
 Pick one → payment: [Pay ₹380 via UPI] opens GPay/PhonePe/Paytm with the amount filled in
            (UPI ID also shown for paying by hand)            [✅ I've paid] [❌ Cancel order]
 I've paid → customer: "being checked by the restaurant"; owner's WhatsApp gets the order  [✅ Accept] [❌ Reject]

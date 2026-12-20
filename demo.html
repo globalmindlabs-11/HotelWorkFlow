@@ -207,7 +207,7 @@ function newOrder(dishId, modeKey, from, name) {
   const d = findDish(dishId); if (!d) return null;
   const id = "CV" + Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
   return { id, from, name: name || "", dish: d.name, price: d.price, mode: MODES[modeKey] || "Dine-in",
-           status: "awaiting_payment", location: "", created: new Date().toISOString() };
+           status: "awaiting_payment", location: "", address: "", created: new Date().toISOString() };
 }
 const mapsLink = (lat, lng) => `https://maps.google.com/?q=${lat},${lng}`;
 const orderMsg = {
@@ -220,14 +220,22 @@ const orderMsg = {
     text: `🛵 *Delivery for order #${o.id}*\n\nTap *Send location* below and pick your delivery spot on the map (or share your current location).`,
     locationRequest: true,
   }),
+  confirmAddress: (o) => ({
+    text: `📍 *Delivery address*\n${o.address || "(no street address found for this pin)"}\n\n🗺️ ${o.location}\n\nIs this address correct?`,
+    buttons: [{ id: `addr_ok:${o.id}`, title: "✅ Confirm" }, { id: `addr_edit:${o.id}`, title: "✏️ Update address" }],
+  }),
+  typeAddress: (o) => ({
+    text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.` +
+      (o.address ? `\n\nCurrent: ${o.address}` : ""),
+  }),
   owner: (o) => ({
     text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` +
-      (o.location ? `\n📍 ${o.place ? o.place + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
+      (o.location ? `\n📍 ${o.address ? o.address + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),
   confirmed: (o) => ({
     text: `✅ *Payment received. Order #${o.id} confirmed!*\n\n${o.dish} · ₹${o.price}\n${o.mode}` +
-      (o.mode === "Delivery" ? "\n\n🛵 We'll deliver to the location you shared." : o.mode === "Takeaway" ? "\n\n🥡 Ready in about 20 minutes. Show this order number at the counter." : "\n\n🪑 Show this order number to our staff when you arrive.") +
+      (o.mode === "Delivery" ? "\n\n🛵 We'll deliver to the address you confirmed." : o.mode === "Takeaway" ? "\n\n🥡 Ready in about 20 minutes. Show this order number at the counter." : "\n\n🪑 Show this order number to our staff when you arrive.") +
       `\n\nThank you for choosing ${RESTAURANT}! 🙏`,
     buttons: [{ id: "main", title: "🏠 Order more" }],
   }),
@@ -253,9 +261,11 @@ function bot(id){setTimeout(()=>{const s=typeof id==='string'?screen(id):id;if(s
  if(s.buttons)s.buttons.forEach(b=>{const e=document.createElement('button');e.textContent=b.title;e.onclick=()=>tap(b.id,b.title);a.appendChild(e)});
  if(s.list){const e=document.createElement('button');e.textContent='☰ '+s.list.button;e.onclick=()=>openList(s);a.appendChild(e)}
  if(a.children.length)w.appendChild(a);chat.scrollTop=1e9},450)}
-const UPI_ID='coastal@upi',UPI_NAME=RESTAURANT,orders={},rows=[];let pending=null;
+const UPI_ID='coastal@upi',UPI_NAME=RESTAURANT,orders={},rows=[];let pending=null,editing=null;
 function tap(id,title){lockOld();add('me',fmt(title));const[k,a,b]=id.split(':');
  if(k==='done'){const o=newOrder(a,b,'919800012345','Demo customer');orders[o.id]=o;if(o.mode==='Delivery'){const s=orderMsg.location(o);return bot({text:s.text,buttons:[{id:'loc:'+o.id,title:'📍 Send location'}]})}return bot(orderMsg.pay(o,UPI_ID,UPI_NAME))}
+ if(k==='addr_ok')return bot(orderMsg.pay(orders[a],UPI_ID,UPI_NAME));
+ if(k==='addr_edit'){editing=orders[a];return bot(orderMsg.typeAddress(orders[a]))}
  if(k==='loc'){chat.lastChild.remove();return openMap(orders[a])}
  if(k==='cancel'){orders[a].status='cancelled';return bot(orderMsg.cancelled(orders[a]))}
  if(k==='paid')return openUpi(orders[a]);
@@ -263,8 +273,8 @@ function tap(id,title){lockOld();add('me',fmt(title));const[k,a,b]=id.split(':')
 function openMap(o){const p=document.getElementById('panel');
  p.innerHTML=`<div class="upi"><b>Send location</b><div class="map"><span>📍</span></div><small>Demo map: drag in WhatsApp to pick the spot</small><button class="go" id="locok">Send this location</button></div>`;
  document.getElementById('sheet').classList.add('on');
- document.getElementById('locok').onclick=()=>{document.getElementById('sheet').classList.remove('on');o.location=mapsLink(12.8908,77.6038);o.place='Vijaya Bank Layout, Bengaluru';
-  add('me','<div class="map sm"><span>📍</span></div>📍 '+o.place);bot(orderMsg.pay(o,UPI_ID,UPI_NAME))}}
+ document.getElementById('locok').onclick=()=>{document.getElementById('sheet').classList.remove('on');o.location=mapsLink(12.8908,77.6038);o.place='12, 5th Cross, Vijaya Bank Layout, Bengaluru 560076';
+  o.address=o.place;add('me','<div class="map sm"><span>📍</span></div>📍 Location');bot(orderMsg.confirmAddress(o))}}
 function openUpi(o){const p=document.getElementById('panel');
  p.innerHTML=`<div class="upi"><div>Paying <b>${UPI_NAME}</b><br><small>${UPI_ID}</small></div><div class="amt">₹${o.price}</div><small>Order ${o.id} · demo UPI screen, no real money</small><button class="go" id="upiok">Pay ₹${o.price}</button><button class="no" id="upino">Go back</button></div>`;
  document.getElementById('sheet').classList.add('on');
@@ -278,14 +288,14 @@ function ownerTap(id,o){lockOld();if(id.startsWith('reject')){o.status='rejected
  add('own','<div class="lbl">📱 Restaurant owner\'s WhatsApp</div>'+fmt(`✅ Order #${o.id} accepted and added to the Google Sheet.`));bot(orderMsg.confirmed(o))}
 function openSheet(){const p=document.getElementById('panel');const H=["Order ID","Accepted at","Customer","Phone","Dish","Amount (₹)","Mode","Status","Address Location"];
  p.innerHTML='<h3>📊 Orders sheet (Google Sheets)</h3><div class="tw"><table><tr>'+H.map(h=>`<th>${h}</th>`).join('')+'</tr>'+
- (rows.length?rows.map(o=>`<tr><td>${o.id}</td><td>${new Date(o.accepted).toLocaleString([], {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</td><td>${o.name}</td><td>+${o.from}</td><td>${o.dish}</td><td>${o.price}</td><td>${o.mode}</td><td>Paid</td><td>${o.location?`<a href="${o.location}">Map</a>`:''}</td></tr>`).join(''):'<tr><td colspan="9">No accepted orders yet. Place an order and accept it as the owner.</td></tr>')+'</table></div>';
+ (rows.length?rows.map(o=>`<tr><td>${o.id}</td><td>${new Date(o.accepted).toLocaleString([], {day:'2-digit',month:'short',hour:'2-digit',minute:'2-digit'})}</td><td>${o.name}</td><td>+${o.from}</td><td>${o.dish}</td><td>${o.price}</td><td>${o.mode}</td><td>Paid</td><td>${o.location?`${o.address||''} <a href="${o.location}">Map</a>`:''}</td></tr>`).join(''):'<tr><td colspan="9">No accepted orders yet. Place an order and accept it as the owner.</td></tr>')+'</table></div>';
  document.getElementById('sheet').classList.add('on')}
 function openList(s){const p=document.getElementById('panel');p.innerHTML='<h3>'+s.list.button+'</h3>';
  s.list.rows.forEach(r=>{const o=document.createElement('div');o.className='opt';o.innerHTML=`<b>${r.title}</b><span>${r.description}</span>`;o.onclick=()=>{document.getElementById('sheet').classList.remove('on');tap(r.id,r.title)};p.appendChild(o)});
  document.getElementById('sheet').classList.add('on')}
 function sendProofTyped(t){chat.lastChild.remove();sendProof(t)}
 function typed(){const i=document.getElementById('inp');const t=i.value.trim();if(!t)return;i.value='';lockOld();add('me',fmt(t));
- const l=t.toLowerCase();const map={veg:'veg','1':'veg','non veg':'nonveg','nonveg':'nonveg','non-veg':'nonveg','2':'nonveg',seafood:'seafood',fish:'seafood',chicken:'chicken',mutton:'mutton'};
+ if(editing){const o=editing;editing=null;o.address=t;return bot(orderMsg.confirmAddress(o))}const l=t.toLowerCase();const map={veg:'veg','1':'veg','non veg':'nonveg','nonveg':'nonveg','non-veg':'nonveg','2':'nonveg',seafood:'seafood',fish:'seafood',chicken:'chicken',mutton:'mutton'};
  if(map[l])return bot(map[l]);if(['hi','hii','hello','hey','menu','start','hai'].includes(l))return bot('main');
  setTimeout(()=>add('bot','<i>(No auto-reply here: staff read and answer free-text messages like addresses and guest counts.)</i>'),450)}
 function start(){chat.innerHTML='<div class="note">Demo with sample prices. Try: Non-Veg → Seafood → swipe the photos → Order → Takeaway → I\'ve paid. On the real WhatsApp number, these same buttons and lists appear in the customer\'s chat.</div>';add('me','Hi');bot('main')}

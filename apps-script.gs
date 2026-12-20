@@ -9,6 +9,6 @@ function doPost(e) {
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
   if (sheet.getLastRow() === 0) sheet.appendRow(HEADERS);
   const when = Utilities.formatDate(new Date(d.accepted || Date.now()), "Asia/Kolkata", "dd-MMM-yyyy HH:mm");
-  sheet.appendRow([d.id, when, d.name, "'+" + d.from, d.dish, d.price, d.mode, "Paid", d.location || ""]);
+  sheet.appendRow([d.id, when, d.name, "'+" + d.from, d.dish, d.price, d.mode, "Paid", [d.address, d.location].filter(String).join("\n")]);
   return ContentService.createTextOutput("ok");
 }
