@@ -105,16 +105,19 @@ If nothing comes back, check **Logs** on Render. `401` means the token expired (
 
 ---
 
-## Step 5. Cart with quantities (WhatsApp catalog, about 20 minutes)
-With a catalog connected, tapping Seafood (or any category) opens WhatsApp's own shopping list: each dish has a photo, price and **+ / −** to pick how many. Customers can add several dishes from several categories, then tap **Send** in the cart. The bot gets the whole cart at once and goes straight to Dine-in / Takeaway / Delivery.
+## Step 5. Quantity form (about 2 minutes)
+When a customer taps Veg, Seafood, Chicken or Mutton, a form opens inside WhatsApp with a quantity box (0 to 10) for every dish. They set several dishes at once and tap **Add to cart**. Not Available dishes are hidden from the form and listed at the top. No CSV or Commerce Manager is needed: the bot creates the four forms on your WhatsApp account by itself.
 
-1. Open `https://<your Render URL>/catalog.csv` in a browser. It downloads all 32 dishes with prices and photos. The product IDs (`veg_0`, `seafood_5` ...) must stay as they are.
-2. Go to **business.facebook.com/commerce** > **Add catalog** > type **Ecommerce** (online products) > **Upload product info**, pick the same business. Then **Data sources > Data feed > Upload once** and choose `catalog.csv`. Wait until the items show up.
-3. **WhatsApp Manager > Account tools > Catalog** > **Choose a catalog** > pick it > **Connect**. Turn on **Show catalog icon** and **Add to cart**.
-4. In Commerce Manager, copy the **Catalog ID** (Settings > Catalog). On Render add `CATALOG_ID` with that number. Render restarts.
-5. For owner stock to change the catalog too, the token needs the `catalog_management` permission and the system user must have the catalog assigned (Business settings > System users > Assign assets > Catalogs). Without it, the bot still refuses Not Available dishes and says so, but WhatsApp's list shows them as normal.
+1. In Meta's **WhatsApp > API Setup** page, copy the **WhatsApp Business Account ID** (shown next to the phone number ID).
+2. On Render add `WABA_ID` with that number. Render restarts.
+3. In Render's **Logs** you should see `Quantity form for seafood: ... (PUBLISHED)` for each category. If you see an error instead, send it to me. The token needs the `whatsapp_business_management` permission (the permanent token from the "going live" steps has it).
 
-Without `CATALOG_ID` the bot keeps the photo cards, and **➕ Add to cart** asks *How many?* (1 to 10) for one dish at a time. If you change a price, upload the CSV again (the bot always charges its own price).
+Without `WABA_ID`, or if WhatsApp refuses the form, the bot keeps the photo cards, and **➕ Add to cart** asks *How many?* for one dish at a time.
+
+## Opening hours
+Orders are taken from **12 PM to 11 PM** (India time) every day. Outside those hours customers get: *"Currently the restaurant is not accepting orders, as it's outside our working hours. We take orders every day from 12 PM to 11 PM."* An order that's already being paid or delivered can still finish, and the owner's commands always work.
+
+To change the hours, add `OPEN_TIME` and `CLOSE_TIME` on Render in 24-hour form, e.g. `11:30` and `22:45`. Closing after midnight works too (e.g. `01:00`).
 
 ## Delivery minimum
 Delivery is only offered when the cart total is ₹500 or more. Below that, the customer is told how much more to add, or can pick Takeaway or Dine-in. Change `MIN_DELIVERY` in `menu.js` to move the limit. In the Google Sheet, the Dish column lists every dish with its quantity, e.g. `2 × Crab Sukka, 1 × Neer Dosa (4 pcs)`, and Amount is the total.

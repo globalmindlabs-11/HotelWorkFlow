@@ -146,7 +146,7 @@ function screen(id, cart = {}) {
     const cat = CATEGORIES[kind];
     return {
       // Photo cards (carousel). The server sends these when every dish has a photo, else the list below.
-      cards: { title: `${cat.emoji} ${cat.title}`, text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Add to cart* on the ones you like.`,
+      cards: { key: kind, title: `${cat.emoji} ${cat.title}`, text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Add to cart* on the ones you like.`,
                dishes: cat.dishes, back: cat.back },
       text: `${cat.emoji} *${cat.title}*\n\nTap *View dishes* and pick one to see details.`,
       list: { button: "View dishes", rows: cat.dishes.map((d) => ({ id: `dish:${d.id}`, title: d.name,
@@ -203,7 +203,7 @@ function screen(id, cart = {}) {
   }
   if (kind === "na") { const d = findDish(arg); return d ? naScreen(d) : screen("main"); }
   if (kind === "contact") return {
-    text: `📞 *${RESTAURANT}*\n📍 Vijaya Bank Layout, Bilekahalli, Bengaluru\n🕛 12 noon – 4 pm, 7 pm – 10:45 pm\n\nTo reserve a table, reply with your name, date, time and number of guests. Our team will call you back.`,
+    text: `📞 *${RESTAURANT}*\n📍 Vijaya Bank Layout, Bilekahalli, Bengaluru\n🕛 ${fmtTime(HOURS.open)} – ${fmtTime(HOURS.close)}, every day\n\nTo reserve a table, reply with your name, date, time and number of guests. Our team will call you back.`,
     buttons: [{ id: "main", title: "🏠 Main menu" }],
   };
   return screen("main");
@@ -231,19 +231,65 @@ function cartScreen(cart, head) {
   };
 }
 
-// A WhatsApp catalog cart arrives as an order message: [{ product_retailer_id, quantity }].
-// It replaces the bot's cart. Returns the names of dishes that couldn't be added (not available).
-function cartFromOrder(cart, items) {
-  for (const k of Object.keys(cart)) delete cart[k];
-  const skipped = [];
-  for (const it of items || []) {
-    const d = findDish(String(it.product_retailer_id || ""));
-    if (!d) continue;
-    if (!d.available) { skipped.push(d.name); continue; }
-    cart[d.id] = (cart[d.id] || 0) + Math.max(1, parseInt(it.quantity, 10) || 1);
-  }
-  return skipped;
+// ---- Quantity form (WhatsApp Flow): one form per category, a quantity box (0–10) for each dish.
+// Dish names are fixed in the form; prices and availability are sent fresh each time the form opens.
+const FLOW_SCREEN = "DISHES";
+function flowJson(catKey) {
+  const cat = CATEGORIES[catKey];
+  const data = { na: { type: "string", __example__: "" }, has_na: { type: "boolean", __example__: false } };
+  const children = [{ type: "TextBody", text: "Pick how many of each dish you want. Leave the rest at 0." },
+                    { type: "TextBody", text: "${data.na}", visible: "${data.has_na}" }];
+  const payload = { cat: catKey };
+  cat.dishes.forEach((d, i) => {
+    data[`s${i}`] = { type: "boolean", __example__: true };
+    data[`o${i}`] = { type: "array", items: { type: "object", properties: { id: { type: "string" }, title: { type: "string" } } },
+                      __example__: [{ id: "0", title: "0" }, { id: "1", title: "1 · ₹100" }] };
+    children.push({ type: "Dropdown", name: `q${i}`, label: d.name.slice(0, 20), "data-source": `\${data.o${i}}`,
+                    required: false, visible: `\${data.s${i}}`, "init-value": "0" });
+    payload[`q${i}`] = `\${form.q${i}}`;
+  });
+  children.push({ type: "Footer", label: "Add to cart", "on-click-action": { name: "complete", payload } });
+  return { version: "7.3", screens: [{ id: FLOW_SCREEN, title: cat.title.slice(0, 30), terminal: true, success: true, data,
+           layout: { type: "SingleColumnLayout", children } }] };
 }
+function flowData(catKey) {
+  const cat = CATEGORIES[catKey]; const off = cat.dishes.filter((d) => !d.available).map((d) => d.name);
+  const data = { na: off.length ? `${NA}: ${off.join(", ")}` : " ", has_na: off.length > 0 };
+  cat.dishes.forEach((d, i) => {
+    data[`s${i}`] = d.available;
+    data[`o${i}`] = [{ id: "0", title: "0" }, ...[1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({ id: String(n), title: `${n} · ₹${n * d.price}` }))];
+  });
+  return data;
+}
+// The submitted form → add the quantities to the cart and show it.
+function fromFlow(cart, r) {
+  const cat = CATEGORIES[r && r.cat]; if (!cat) return screen("main", cart);
+  let added = 0; const skipped = [];
+  cat.dishes.forEach((d, i) => {
+    const n = Math.min(50, parseInt(r[`q${i}`], 10) || 0); if (n <= 0) return;
+    if (!d.available) { skipped.push(d.name); return; }
+    cart[d.id] = (cart[d.id] || 0) + n; added += n;
+  });
+  const sorry = skipped.length ? `😔 ${skipped.join(", ")} ${skipped.length > 1 ? "are" : "is"} not available right now, so I left ${skipped.length > 1 ? "them" : "it"} out.\n\n` : "";
+  if (!added) return { text: sorry + "No dishes were picked. Set a quantity above 0 to add a dish.", buttons: [{ id: catKeyOf(cat), title: `⬅️ ${cat.title}`.slice(0, 20) }, { id: "main", title: "🏠 Main menu" }] };
+  return cartScreen(cart, sorry + `✅ Added ${added} item${added > 1 ? "s" : ""}`);
+}
+const catKeyOf = (cat) => Object.keys(CATEGORIES).find((k) => CATEGORIES[k] === cat);
+
+// ---- Opening hours (India time). Change here, or set OPEN_TIME / CLOSE_TIME on the server.
+const HOURS = { open: "12:00", close: "23:00" };
+const toMin = (hm) => { const [h, m] = String(hm).split(":").map(Number); return h * 60 + (m || 0); };
+const fmtTime = (hm) => { const m = toMin(hm), h = Math.floor(m / 60) % 24, mm = m % 60;
+  return `${h % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${h < 12 ? "AM" : "PM"}`; };
+function isOpen(date = new Date()) {
+  const ist = new Date(date.getTime() + 330 * 60000); const now = ist.getUTCHours() * 60 + ist.getUTCMinutes();
+  const o = toMin(HOURS.open), c = toMin(HOURS.close);
+  return o <= c ? now >= o && now < c : now >= o || now < c; // also works when closing is after midnight
+}
+const closedScreen = () => ({
+  text: `🕒 *Currently the restaurant is not accepting orders, as it's outside our working hours.*\n\nWe take orders every day from *${fmtTime(HOURS.open)} to ${fmtTime(HOURS.close)}*. Please message us again then. See you soon! 🙏`,
+  buttons: [{ id: "contact", title: "📞 Contact us" }],
+});
 
 const MODES = { dine: "Dine-in", take: "Takeaway", deliv: "Delivery" };
 // Turns the cart into an order and empties the cart. null if nothing in it can be ordered.
@@ -301,4 +347,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, cartFromOrder };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime };

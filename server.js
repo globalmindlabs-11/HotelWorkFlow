@@ -3,16 +3,19 @@
 //       → owner gets Accept/Reject on WhatsApp → Accept writes the order to Google Sheets.
 // Env vars: VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET (recommended),
 //           OWNER_NUMBER (e.g. 919876543210), UPI_ID, UPI_NAME, PUBLIC_URL (this server's https URL),
-//           SHEET_WEBHOOK_URL, SHEET_SECRET (from the Google Apps Script in SETUP.md)
+//           SHEET_WEBHOOK_URL, SHEET_SECRET (from the Google Apps Script in SETUP.md),
+//           WABA_ID (quantity forms), OPEN_TIME / CLOSE_TIME (e.g. 12:00 / 23:00, India time)
 const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartFromOrder } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
-        PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", CATALOG_ID = "" } = process.env;
+        PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", WABA_ID = "", OPEN_TIME, CLOSE_TIME } = process.env;
+if (OPEN_TIME) HOURS.open = OPEN_TIME;
+if (CLOSE_TIME) HOURS.close = CLOSE_TIME;
 const PORT = process.env.PORT || 3000;
 const GRAPH = "https://graph.facebook.com/v21.0";
 const owner = OWNER_NUMBER.replace(/\D/g, "");
@@ -52,31 +55,48 @@ function toCarousel(to, c) {
     })) } } };
 }
 
-// With a WhatsApp catalog (CATALOG_ID): the category opens as a product list. Customers set a quantity
-// for each dish with + / − in WhatsApp's own cart and send the whole cart at once (an "order" message).
-function toProductList(to, c) {
-  if (!CATALOG_ID) return null;
-  const off = c.dishes.filter((d) => !d.available).map((d) => d.name);
-  return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
-    type: "product_list", header: { type: "text", text: c.title.slice(0, 60) },
-    body: { text: (`Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart and tap *Send*. ` +
-      `You can add dishes from other categories to the same cart.` + (off.length ? `\n\n${NA}: ${off.join(", ")}` : "")).slice(0, 1024) },
-    action: { catalog_id: CATALOG_ID, sections: [{ title: c.title.replace(/^\S+\s/, "").slice(0, 24),
-      product_items: c.dishes.map((d) => ({ product_retailer_id: d.id })) }] } } };
+// ---------- Quantity forms (WhatsApp Flows) ----------
+// One form per category, created on the WhatsApp account by the bot itself (needs WABA_ID).
+// The form's name includes a fingerprint of the dish names, so renaming dishes makes a fresh form.
+const flows = {}; // category key → { id, draft }
+async function graph(method, pathq, body) {
+  const res = await fetch(`${GRAPH}/${pathq}`, { method, headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+    body: body ? JSON.stringify(body) : undefined });
+  const out = await res.json().catch(() => ({}));
+  return { ok: res.ok, out };
 }
-
-// Catalog file for Commerce Manager (Data sources > Data feed / upload a file): GET /catalog.csv
-function catalogCsv() {
-  const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
-  const rows = [["id", "title", "description", "availability", "condition", "price", "link", "image_link", "brand"]];
-  for (const d of allDishes()) {
-    let img = d.img || "";
-    if (PUBLIC_URL) for (const ext of ["jpg", "jpeg", "png"])
-      if (fs.existsSync(path.join(IMG_DIR, `${d.slug}.${ext}`))) { img = `${PUBLIC_URL}/images/${d.slug}.${ext}`; break; }
-    rows.push([d.id, d.name, d.desc, d.available ? "in stock" : "out of stock", "new", `${d.price}.00 INR`,
-      PUBLIC_URL || "https://example.com", img, UPI_NAME]);
-  }
-  return rows.map((r) => r.map(q).join(",")).join("\n") + "\n";
+async function setupFlows() {
+  if (!WABA_ID) { console.log("WABA_ID not set: categories use photo cards + 'How many?' instead of the quantity form."); return; }
+  try {
+    const list = await graph("GET", `${WABA_ID}/flows?fields=id,name,status&limit=200`);
+    if (!list.ok) { console.error("Could not list WhatsApp Flows:", JSON.stringify(list.out).slice(0, 300)); return; }
+    for (const key of Object.keys(CATEGORIES)) {
+      const json = flowJson(key);
+      const name = `menu_${key}_${crypto.createHash("md5").update(JSON.stringify(json)).digest("hex").slice(0, 8)}`;
+      let f = (list.out.data || []).find((x) => x.name === name);
+      if (!f) {
+        const made = await graph("POST", `${WABA_ID}/flows`, { name, categories: ["OTHER"], flow_json: JSON.stringify(json), publish: true });
+        if (!made.ok || !made.out.id) { console.error(`Could not create the ${key} form:`, JSON.stringify(made.out).slice(0, 500)); continue; }
+        if (made.out.validation_errors && made.out.validation_errors.length) console.error(`${key} form check:`, JSON.stringify(made.out.validation_errors).slice(0, 500));
+        f = { id: made.out.id, status: made.out.success ? "PUBLISHED" : "DRAFT" };
+        if (f.status !== "PUBLISHED") { const p = await graph("POST", `${f.id}/publish`); if (p.ok) f.status = "PUBLISHED"; }
+      } else if (f.status === "DRAFT") {
+        const p = await graph("POST", `${f.id}/publish`); if (p.ok) f.status = "PUBLISHED";
+      }
+      if (f.status === "DEPRECATED" || f.status === "BLOCKED") { console.error(`The ${key} form is ${f.status}.`); continue; }
+      flows[key] = { id: f.id, draft: f.status !== "PUBLISHED" };
+      console.log(`Quantity form for ${key}: ${f.id} (${f.status})`);
+    }
+  } catch (e) { console.error("Flow setup error:", e); }
+}
+function toFlow(to, c) {
+  const f = flows[c.key]; if (!f) return null;
+  return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+    type: "flow", header: { type: "text", text: c.title },
+    body: { text: "Tap *Choose dishes*, set how many of each dish you want, then tap *Add to cart*." },
+    action: { name: "flow", parameters: { flow_message_version: "3", flow_token: `${c.key}-${Date.now()}`, flow_id: f.id,
+      flow_cta: "Choose dishes", flow_action: "navigate", ...(f.draft ? { mode: "draft" } : {}),
+      flow_action_payload: { screen: FLOW_SCREEN, data: flowData(c.key) } } } } };
 }
 
 // ---------- WhatsApp sending ----------
@@ -106,8 +126,8 @@ async function send(payload) {
   return res.ok;
 }
 async function say(to, s) {
-  const plist = s.cards && toProductList(to, s.cards);
-  if (plist && await send(plist)) return true; // falls back to the photo cards if the catalog isn't ready
+  const form = s.cards && toFlow(to, s.cards);
+  if (form && await send(form)) return true; // falls back to the photo cards if the form is refused
   const carousel = s.cards && toCarousel(to, s.cards);
   if (carousel && await send(carousel)) return true; // falls back to the text list if the carousel is refused
   return send(toWhatsApp(to, s));
@@ -156,14 +176,6 @@ async function setAvailable(d, on) {
   d.available = on;
   const res = await sheetCall({ action: "setAvailable", id: d.id, available: on ? "Yes" : "No" });
   if (SHEET_WEBHOOK_URL && !(res && res.ok)) console.error("Could not save availability to the sheet:", String(res).slice(0, 120));
-  if (CATALOG_ID) { // also mark it in the WhatsApp catalog, so the cart shows it as out of stock
-    try {
-      const r = await fetch(`${GRAPH}/${CATALOG_ID}/items_batch`, { method: "POST",
-        headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
-        body: JSON.stringify({ item_type: "PRODUCT_ITEM", requests: [{ method: "UPDATE", data: { id: d.id, availability: on ? "in stock" : "out of stock" } }] }) });
-      if (!r.ok) console.error("Catalog update failed:", r.status, (await r.text()).slice(0, 200));
-    } catch (e) { console.error("Catalog update error:", e); }
-  }
 }
 
 // Owner's stock screens: categories → dishes with ✅/🚫 → tap to switch.
@@ -271,12 +283,16 @@ async function handle(msg, name) {
     if (/^(on|off|available|not available)\s+\S/i.test(text) && await ownerCommand("", "", text) !== false) return;
   }
 
-  // Customer sends the WhatsApp catalog cart (several dishes with quantities) → checkout
-  if (msg.type === "order") {
-    const cart = cartOf(from);
-    const skipped = cartFromOrder(cart, msg.order && msg.order.product_items);
-    if (skipped.length) await say(from, { text: `😔 Sorry, ${skipped.join(", ")} ${skipped.length > 1 ? "are" : "is"} not available right now, so I left ${skipped.length > 1 ? "them" : "it"} out.` });
-    return say(from, screen("checkout", cart));
+  // Outside opening hours: customers get the "not accepting orders" message.
+  // An order that's already under way (paying, sharing the location) can still finish.
+  const finishing = ["paid", "cancel", "addr_ok", "addr_edit", "contact"].includes(kind)
+    || awaitingLocation.has(from) || awaitingAddress.has(from) || /^(paid|i paid|i have paid|payment done|done)$/i.test(text);
+  if (from !== owner && !isOpen() && !finishing) return say(from, closedScreen());
+
+  // Customer submits the quantity form → add the dishes to the cart
+  if (msg.type === "interactive" && msg.interactive.type === "nfm_reply") {
+    let r = {}; try { r = JSON.parse(msg.interactive.nfm_reply.response_json || "{}"); } catch {}
+    return say(from, fromFlow(cartOf(from), r));
   }
 
   // Customer picks Dine-in / Takeaway / Delivery → create order, ask for payment
@@ -404,12 +420,6 @@ http.createServer((req, res) => {
     return;
   }
 
-  if (req.method === "GET" && url.pathname === "/catalog.csv") {
-    return loadMenu().catch(() => {}).then(() => {
-      res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="catalog.csv"' });
-      res.end(catalogCsv());
-    });
-  }
   if (req.method === "GET" && url.pathname === "/privacy") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     return res.end(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy policy</title></head>
@@ -421,4 +431,4 @@ http.createServer((req, res) => {
   }
 
   res.writeHead(200); res.end("Coastal Vaibhava bot is running");
-}).listen(PORT, () => { console.log(`Listening on ${PORT}`); loadMenu(true); });
+}).listen(PORT, () => { console.log(`Listening on ${PORT}`); loadMenu(true).finally(setupFlows); });
