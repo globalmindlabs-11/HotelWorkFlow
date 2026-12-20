@@ -8,11 +8,11 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartFromOrder } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
-        PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "" } = process.env;
+        PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", CATALOG_ID = "" } = process.env;
 const PORT = process.env.PORT || 3000;
 const GRAPH = "https://graph.facebook.com/v21.0";
 const owner = OWNER_NUMBER.replace(/\D/g, "");
@@ -52,6 +52,33 @@ function toCarousel(to, c) {
     })) } } };
 }
 
+// With a WhatsApp catalog (CATALOG_ID): the category opens as a product list. Customers set a quantity
+// for each dish with + / − in WhatsApp's own cart and send the whole cart at once (an "order" message).
+function toProductList(to, c) {
+  if (!CATALOG_ID) return null;
+  const off = c.dishes.filter((d) => !d.available).map((d) => d.name);
+  return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+    type: "product_list", header: { type: "text", text: c.title.slice(0, 60) },
+    body: { text: (`Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart and tap *Send*. ` +
+      `You can add dishes from other categories to the same cart.` + (off.length ? `\n\n${NA}: ${off.join(", ")}` : "")).slice(0, 1024) },
+    action: { catalog_id: CATALOG_ID, sections: [{ title: c.title.replace(/^\S+\s/, "").slice(0, 24),
+      product_items: c.dishes.map((d) => ({ product_retailer_id: d.id })) }] } } };
+}
+
+// Catalog file for Commerce Manager (Data sources > Data feed / upload a file): GET /catalog.csv
+function catalogCsv() {
+  const q = (v) => `"${String(v).replace(/"/g, '""')}"`;
+  const rows = [["id", "title", "description", "availability", "condition", "price", "link", "image_link", "brand"]];
+  for (const d of allDishes()) {
+    let img = d.img || "";
+    if (PUBLIC_URL) for (const ext of ["jpg", "jpeg", "png"])
+      if (fs.existsSync(path.join(IMG_DIR, `${d.slug}.${ext}`))) { img = `${PUBLIC_URL}/images/${d.slug}.${ext}`; break; }
+    rows.push([d.id, d.name, d.desc, d.available ? "in stock" : "out of stock", "new", `${d.price}.00 INR`,
+      PUBLIC_URL || "https://example.com", img, UPI_NAME]);
+  }
+  return rows.map((r) => r.map(q).join(",")).join("\n") + "\n";
+}
+
 // ---------- WhatsApp sending ----------
 function toWhatsApp(to, s) {
   const base = { messaging_product: "whatsapp", recipient_type: "individual", to };
@@ -79,6 +106,8 @@ async function send(payload) {
   return res.ok;
 }
 async function say(to, s) {
+  const plist = s.cards && toProductList(to, s.cards);
+  if (plist && await send(plist)) return true; // falls back to the photo cards if the catalog isn't ready
   const carousel = s.cards && toCarousel(to, s.cards);
   if (carousel && await send(carousel)) return true; // falls back to the text list if the carousel is refused
   return send(toWhatsApp(to, s));
@@ -127,6 +156,14 @@ async function setAvailable(d, on) {
   d.available = on;
   const res = await sheetCall({ action: "setAvailable", id: d.id, available: on ? "Yes" : "No" });
   if (SHEET_WEBHOOK_URL && !(res && res.ok)) console.error("Could not save availability to the sheet:", String(res).slice(0, 120));
+  if (CATALOG_ID) { // also mark it in the WhatsApp catalog, so the cart shows it as out of stock
+    try {
+      const r = await fetch(`${GRAPH}/${CATALOG_ID}/items_batch`, { method: "POST",
+        headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+        body: JSON.stringify({ item_type: "PRODUCT_ITEM", requests: [{ method: "UPDATE", data: { id: d.id, availability: on ? "in stock" : "out of stock" } }] }) });
+      if (!r.ok) console.error("Catalog update failed:", r.status, (await r.text()).slice(0, 200));
+    } catch (e) { console.error("Catalog update error:", e); }
+  }
 }
 
 // Owner's stock screens: categories → dishes with ✅/🚫 → tap to switch.
@@ -232,6 +269,14 @@ async function handle(msg, name) {
       return ownerCommand(kind === "toggle" || kind === "stock" ? kind : "stock", a, text);
     }
     if (/^(on|off|available|not available)\s+\S/i.test(text) && await ownerCommand("", "", text) !== false) return;
+  }
+
+  // Customer sends the WhatsApp catalog cart (several dishes with quantities) → checkout
+  if (msg.type === "order") {
+    const cart = cartOf(from);
+    const skipped = cartFromOrder(cart, msg.order && msg.order.product_items);
+    if (skipped.length) await say(from, { text: `😔 Sorry, ${skipped.join(", ")} ${skipped.length > 1 ? "are" : "is"} not available right now, so I left ${skipped.length > 1 ? "them" : "it"} out.` });
+    return say(from, screen("checkout", cart));
   }
 
   // Customer picks Dine-in / Takeaway / Delivery → create order, ask for payment
@@ -359,6 +404,12 @@ http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === "GET" && url.pathname === "/catalog.csv") {
+    return loadMenu().catch(() => {}).then(() => {
+      res.writeHead(200, { "Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="catalog.csv"' });
+      res.end(catalogCsv());
+    });
+  }
   if (req.method === "GET" && url.pathname === "/privacy") {
     res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
     return res.end(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy policy</title></head>

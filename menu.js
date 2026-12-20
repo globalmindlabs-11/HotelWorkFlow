@@ -146,7 +146,7 @@ function screen(id, cart = {}) {
     const cat = CATEGORIES[kind];
     return {
       // Photo cards (carousel). The server sends these when every dish has a photo, else the list below.
-      cards: { text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Add to cart* on the ones you like.`,
+      cards: { title: `${cat.emoji} ${cat.title}`, text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Add to cart* on the ones you like.`,
                dishes: cat.dishes, back: cat.back },
       text: `${cat.emoji} *${cat.title}*\n\nTap *View dishes* and pick one to see details.`,
       list: { button: "View dishes", rows: cat.dishes.map((d) => ({ id: `dish:${d.id}`, title: d.name,
@@ -164,11 +164,21 @@ function screen(id, cart = {}) {
       buttons: [{ id: `order:${d.id}`, title: "➕ Add to cart" }, { id: arg.split("_")[0], title: `⬅️ More ${cat.title}`.slice(0, 20) }, { id: "main", title: "🏠 Main menu" }],
     };
   }
-  if (kind === "order") { // add one of this dish to the cart
+  if (kind === "order") { // ask how many, then "qty:<id>:<n>" adds them to the cart
     const d = findDish(arg); if (!d) return screen("main", cart);
     if (!d.available) return naScreen(d);
-    cart[d.id] = (cart[d.id] || 0) + 1;
-    return cartScreen(cart, `✅ Added *${d.name}*${cart[d.id] > 1 ? ` (now ${cart[d.id]})` : ""}`);
+    return {
+      text: `🛒 *${d.name}* · ₹${d.price} each\n\nHow many would you like?`,
+      list: { button: "Choose quantity", rows: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10].map((n) => ({
+        id: `qty:${d.id}:${n}`, title: `${n} × ${d.name}`.slice(0, 24), description: `₹${n * d.price}` })) },
+    };
+  }
+  if (kind === "qty") {
+    const d = findDish(arg); const n = Math.max(1, Math.min(50, parseInt(arg2, 10) || 1));
+    if (!d) return screen("main", cart);
+    if (!d.available) return naScreen(d);
+    cart[d.id] = (cart[d.id] || 0) + n;
+    return cartScreen(cart, `✅ Added ${n} × *${d.name}*${cart[d.id] > n ? ` (now ${cart[d.id]})` : ""}`);
   }
   if (kind === "cart") return cartScreen(cart);
   if (kind === "clear") { for (const k of Object.keys(cart)) delete cart[k];
@@ -219,6 +229,20 @@ function cartScreen(cart, head) {
     text: (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n*Total: ₹${cartTotal(cart)}*`,
     buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
   };
+}
+
+// A WhatsApp catalog cart arrives as an order message: [{ product_retailer_id, quantity }].
+// It replaces the bot's cart. Returns the names of dishes that couldn't be added (not available).
+function cartFromOrder(cart, items) {
+  for (const k of Object.keys(cart)) delete cart[k];
+  const skipped = [];
+  for (const it of items || []) {
+    const d = findDish(String(it.product_retailer_id || ""));
+    if (!d) continue;
+    if (!d.available) { skipped.push(d.name); continue; }
+    cart[d.id] = (cart[d.id] || 0) + Math.max(1, parseInt(it.quantity, 10) || 1);
+  }
+  return skipped;
 }
 
 const MODES = { dine: "Dine-in", take: "Takeaway", deliv: "Delivery" };
@@ -277,4 +301,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, cartFromOrder };

@@ -14,7 +14,7 @@ Hi
    │   └─ 🐐 Mutton ──── list: Mutton Ghee Roast, Sukka, Pepper Fry, Chops, Biryani ...
    └─ 📞 Contact / Table: address, timings, table booking
 Tap a dish → description + price     [➕ Add to cart] [⬅️ More Seafood] [🏠 Main menu]
-Add to cart → cart with total        [➕ Add more dishes] [✅ Checkout] [🗑️ Clear cart]
+Add to cart → How many? (1–10) → cart with total [➕ Add more dishes] [✅ Checkout] [🗑️ Clear cart]
 Checkout →                           [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery (total ₹500 or more)]
 Delivery → [📍 Send location] (WhatsApp map) → bot shows the address  [✅ Confirm] [✏️ Update address] → Maps link + address saved
 Pick one → payment: [Pay ₹380 via UPI] opens GPay/PhonePe/Paytm with the amount filled in
@@ -104,6 +104,17 @@ Both numbers must be in the test number's **To** list (Step 1).
 If nothing comes back, check **Logs** on Render. `401` means the token expired (get a new one in API Setup). `131030` means the sender isn't in the **To** list from Step 1.
 
 ---
+
+## Step 5. Cart with quantities (WhatsApp catalog, about 20 minutes)
+With a catalog connected, tapping Seafood (or any category) opens WhatsApp's own shopping list: each dish has a photo, price and **+ / −** to pick how many. Customers can add several dishes from several categories, then tap **Send** in the cart. The bot gets the whole cart at once and goes straight to Dine-in / Takeaway / Delivery.
+
+1. Open `https://<your Render URL>/catalog.csv` in a browser. It downloads all 32 dishes with prices and photos. The product IDs (`veg_0`, `seafood_5` ...) must stay as they are.
+2. Go to **business.facebook.com/commerce** > **Add catalog** > type **Ecommerce** (online products) > **Upload product info**, pick the same business. Then **Data sources > Data feed > Upload once** and choose `catalog.csv`. Wait until the items show up.
+3. **WhatsApp Manager > Account tools > Catalog** > **Choose a catalog** > pick it > **Connect**. Turn on **Show catalog icon** and **Add to cart**.
+4. In Commerce Manager, copy the **Catalog ID** (Settings > Catalog). On Render add `CATALOG_ID` with that number. Render restarts.
+5. For owner stock to change the catalog too, the token needs the `catalog_management` permission and the system user must have the catalog assigned (Business settings > System users > Assign assets > Catalogs). Without it, the bot still refuses Not Available dishes and says so, but WhatsApp's list shows them as normal.
+
+Without `CATALOG_ID` the bot keeps the photo cards, and **➕ Add to cart** asks *How many?* (1 to 10) for one dish at a time. If you change a price, upload the CSV again (the bot always charges its own price).
 
 ## Delivery minimum
 Delivery is only offered when the cart total is ₹500 or more. Below that, the customer is told how much more to add, or can pick Takeaway or Dine-in. Change `MIN_DELIVERY` in `menu.js` to move the limit. In the Google Sheet, the Dish column lists every dish with its quantity, e.g. `2 × Crab Sukka, 1 × Neer Dosa (4 pcs)`, and Amount is the total.
