@@ -8,7 +8,7 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
@@ -234,6 +234,8 @@ async function handle(msg, name) {
 
   // Customer picks Dine-in / Takeaway / Delivery → create order, ask for payment
   if (kind === "done") {
+    const dd = findDish(a);
+    if (b === "deliv" && dd && dd.available && dd.price < MIN_DELIVERY) return say(from, screen(`mindeliv:${a}`));
     const o = newOrder(a, b, from, name); if (!o) return say(from, screen(findDish(a) ? `na:${a}` : "main"));
     orders.set(o.id, o);
     if (o.mode === "Delivery") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }

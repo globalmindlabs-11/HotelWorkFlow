@@ -166,6 +166,13 @@ function screen(id) {
       buttons: [{ id: `done:${d.id}:dine`, title: "🍽️ Dine-in" }, { id: `done:${d.id}:take`, title: "🥡 Takeaway" }, { id: `done:${d.id}:deliv`, title: "🛵 Delivery" }],
     };
   }
+  if (kind === "mindeliv") {
+    const d = findDish(arg); if (!d) return screen("main");
+    return {
+      text: `🛵 *Delivery is for orders of ₹${MIN_DELIVERY} or more.*\n\n*${d.name}* is ₹${d.price}, so we can't deliver it on its own. You can still order it for *Takeaway* or *Dine-in*.`,
+      buttons: [{ id: `done:${d.id}:take`, title: "🥡 Takeaway" }, { id: `done:${d.id}:dine`, title: "🍽️ Dine-in" }, { id: arg.split("_")[0], title: "⬅️ Other dishes" }],
+    };
+  }
   if (kind === "na") { const d = findDish(arg); return d ? naScreen(d) : screen("main"); }
   if (kind === "contact") return {
     text: `📞 *${RESTAURANT}*\n📍 Vijaya Bank Layout, Bilekahalli, Bengaluru\n🕛 12 noon – 4 pm, 7 pm – 10:45 pm\n\nTo reserve a table, reply with your name, date, time and number of guests. Our team will call you back.`,
@@ -175,6 +182,7 @@ function screen(id) {
 }
 
 // ---- Order + payment messages (the server keeps the order state).
+const MIN_DELIVERY = 500; // smallest order amount (₹) we deliver
 const MODES = { dine: "Dine-in", take: "Takeaway", deliv: "Delivery" };
 function newOrder(dishId, modeKey, from, name) {
   const d = findDish(dishId); if (!d || !d.available) return null;
@@ -226,4 +234,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY };
