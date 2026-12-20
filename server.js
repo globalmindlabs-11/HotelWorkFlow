@@ -225,5 +225,15 @@ http.createServer((req, res) => {
     return;
   }
 
+  if (req.method === "GET" && url.pathname === "/privacy") {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
+    return res.end(`<!DOCTYPE html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><title>Privacy policy</title></head>
+<body style="font:16px/1.6 system-ui;max-width:680px;margin:40px auto;padding:0 16px"><h1>Privacy policy</h1>
+<p>${UPI_NAME} uses this WhatsApp service only to show our menu and take your orders.</p>
+<p><b>What we collect:</b> your WhatsApp name and number, the dishes you order, how you want them (dine-in, takeaway or delivery), any address you send, and the UPI reference of your payment.</p>
+<p><b>Why:</b> to confirm your payment, prepare your order and contact you about it. We keep order records in our own order sheet. We do not sell or share your data with anyone else, apart from Meta (WhatsApp), which carries the messages.</p>
+<p><b>Your choices:</b> reply on WhatsApp to ask us to delete your order records, and we will.</p></body></html>`);
+  }
+
   res.writeHead(200); res.end("Coastal Vaibhava bot is running");
 }).listen(PORT, () => console.log(`Listening on ${PORT}`));
