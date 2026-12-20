@@ -115,7 +115,7 @@ When a customer taps Veg, Seafood, Chicken or Mutton, a form opens inside WhatsA
 Without `WABA_ID`, or if WhatsApp refuses the form, the bot keeps the photo cards, and **➕ Add to cart** asks *How many?* for one dish at a time.
 
 ## Opening hours
-Orders are taken from **12 PM to 11 PM** (India time) every day. Outside those hours customers get: *"Currently the restaurant is not accepting orders, as it's outside our working hours. We take orders every day from 12 PM to 11 PM."* An order that's already being paid or delivered can still finish, and the owner's commands always work.
+Orders are taken from **12 PM to 12 AM (midnight)** (India time) every day. Outside those hours customers get: *"Currently the restaurant is not accepting orders, as it's outside our working hours. We take orders every day from 12 PM to 12 AM."* An order that's already being paid or delivered can still finish, and the owner's commands always work.
 
 To change the hours, add `OPEN_TIME` and `CLOSE_TIME` on Render in 24-hour form, e.g. `11:30` and `22:45`. Closing after midnight works too (e.g. `01:00`).
 

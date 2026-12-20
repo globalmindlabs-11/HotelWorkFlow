@@ -277,7 +277,7 @@ function fromFlow(cart, r) {
 const catKeyOf = (cat) => Object.keys(CATEGORIES).find((k) => CATEGORIES[k] === cat);
 
 // ---- Opening hours (India time). Change here, or set OPEN_TIME / CLOSE_TIME on the server.
-const HOURS = { open: "12:00", close: "23:00" };
+const HOURS = { open: "12:00", close: "24:00" }; // "24:00" = midnight
 const toMin = (hm) => { const [h, m] = String(hm).split(":").map(Number); return h * 60 + (m || 0); };
 const fmtTime = (hm) => { const m = toMin(hm), h = Math.floor(m / 60) % 24, mm = m % 60;
   return `${h % 12 || 12}${mm ? ":" + String(mm).padStart(2, "0") : ""} ${h < 12 ? "AM" : "PM"}`; };
