@@ -65,8 +65,9 @@ function readMenu(dishes) {
   const ids = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map((r) => String(r[0])) : [];
   const missing = dishes.filter((x) => ids.indexOf(x.id) < 0);
   missing.forEach((x) => sh.appendRow([x.id, x.name, x.category, x.price, "Yes"]));
-  if (missing.length) {
-    const rule = SpreadsheetApp.newDataValidation().requireValueInList(["Yes", "No"], true).build();
+  // Yes / No dropdown in the Available column (added once, and again for new rows)
+  if (sh.getLastRow() > 1 && (missing.length || !sh.getRange(2, 5).getDataValidation() || !sh.getRange(sh.getLastRow(), 5).getDataValidation())) {
+    const rule = SpreadsheetApp.newDataValidation().requireValueInList(["Yes", "No"], true).setAllowInvalid(false).build();
     sh.getRange(2, 5, sh.getLastRow() - 1, 1).setDataValidation(rule);
   }
   const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
