@@ -144,6 +144,16 @@ From the owner's WhatsApp (the `OWNER_NUMBER`), send the bot:
 
 Customers then see the dish photo in grey with **NOT AVAILABLE** on it, the card says 🚫 Not Available, and there is no Order button. A setting stays until the owner changes it (there is no automatic reset each morning). Your own photos in `images/` show Not Available in the card text only, not on the photo.
 
+## Owner: changing prices
+From the owner's WhatsApp:
+| Send | What happens |
+|---|---|
+| `price crab sukka 450` | Crab Sukka is now ₹450 (stays until changed again) |
+| `price crab sukka` | Shows its current price |
+| `prices` | Lists every dish with its price |
+
+Part of the name is enough; if it matches several dishes the bot asks for the full name. The new price shows to customers at once, is saved in the sheet's **Menu** tab (you can also edit the Price column there by hand), and is sent to the WhatsApp catalog. Needs the latest `apps-script.gs` deployed as a New version.
+
 ## Owner: discount on big orders
 **Off by default.** When the owner switches it on, it applies **for that day only** (India time) and switches off by itself at midnight. While it's on, customers see it in the cart (*Discount −₹… · To pay ₹…*) and get a nudge like *Add ₹100 more to get 10% off* when they're close. The UPI amount, the owner's alert and the sheet's Amount column use the discounted price; the Dish column notes the discount.
 

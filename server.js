@@ -235,6 +235,26 @@ async function discountCommand(text) {
   return { text: `✅ *Discount set:* ${discountName() || "off"}` + (discountName() ? "\n⏰ For *today only*. It switches off by itself at midnight." : "") + (saved ? "" : "\n\n⚠️ Not saved to the sheet (update apps-script.gs to the latest version), so it resets if the server restarts.") };
 }
 
+// Owner's "price": "price crab sukka 450" changes it (stays until changed again), "price crab sukka" shows it,
+// "prices" lists all. Saved in the sheet's Menu tab and sent to the WhatsApp catalog.
+async function priceCommand(text) {
+  const m = text.trim().match(/^(?:prices|price|rate)\b\s*(.*?)\s*(?:(?:to|=|-|rs\.?|₹)\s*)*(\d{1,5})?\s*$/i);
+  const name = (m && m[1] || "").trim(), price = m && m[2] ? +m[2] : 0;
+  const usage = "\n\nTo change a price, send e.g. *price crab sukka 450*.";
+  if (!name) return { text: "💰 *Prices now*\n" + Object.values(CATEGORIES).map((c) => `\n${c.emoji} *${c.title}*\n` + c.dishes.map((d) => `${d.name}: ₹${d.price}`).join("\n")).join("\n") + usage };
+  const found = matchDish(name); const list = Array.isArray(found) ? found : [found];
+  if (!list.length || !list[0]) return { text: `I couldn't find "${name}" on the menu.` + usage };
+  if (list.length > 1) return { text: `"${name}" matches: ${list.map((d) => d.name).join(", ")}. Please type the full name.` + usage };
+  const d = list[0];
+  if (!price) return { text: `💰 *${d.name}*: ₹${d.price}` + usage };
+  if (price < 10) return { text: "That price looks too low, please check." + usage };
+  const old = d.price; d.price = price;
+  const res = await sheetCall({ action: "setPrice", id: d.id, price });
+  await catalogBatch([d]);
+  return { text: `✅ *${d.name}*: ₹${old} → *₹${price}*\nCustomers see the new price right away. It stays until you change it again.` +
+    (res && res.ok ? "" : "\n\n⚠️ Not saved to the sheet (update apps-script.gs to the latest version), so it will go back to the old price shortly.") };
+}
+
 // Owner's "report": orders and money for today, this week (from Monday), this month and all time (India time).
 async function salesReport() {
   const res = await sheetCall({ action: "report" });
@@ -280,7 +300,7 @@ async function setAvailable(d, on) {
 
 // Owner's stock screens: categories → dishes with ✅/🚫 → tap to switch.
 const stockHome = () => ({
-  text: "🧾 *Stock control*\nPick a category, then tap a dish to switch it between ✅ Available and 🚫 Not Available.\n\nShortcuts: *off crab sukka*, *on crab sukka*, *on all*. Send *report* for sales, *discount* for offers.",
+  text: "🧾 *Stock control*\nPick a category, then tap a dish to switch it between ✅ Available and 🚫 Not Available.\n\nShortcuts: *off crab sukka*, *on crab sukka*, *on all*. Send *report* for sales, *discount* for offers, *price crab sukka 450* to change a price.",
   list: { button: "Categories", rows: Object.entries(CATEGORIES).map(([k, c]) => {
     const off = c.dishes.filter((d) => !d.available).length;
     return { id: `stock:${k}`, title: `${c.emoji} ${c.title}`.slice(0, 24), description: off ? `${off} not available` : "All available" };
@@ -381,6 +401,7 @@ async function handle(msg, name) {
       return ownerCommand(kind === "toggle" || kind === "stock" ? kind : "stock", a, text);
     }
     if (/^discount\b/i.test(text)) return say(owner, await discountCommand(text));
+    if (/^(price|prices|rate)\b/i.test(text)) return say(owner, await priceCommand(text));
     if (kind === "report" || ["report", "reports", "sales", "summary"].includes(tl)) return say(owner, await salesReport());
     if (/^(on|off|available|not available)\s+\S/i.test(text) && await ownerCommand("", "", text) !== false) return;
   }

@@ -13,6 +13,7 @@ function doPost(e) {
   if (d.action === "setAvailable") return json(setAvailable(d.id, d.available));
   if (d.action === "report") return json(readOrders());
   if (d.action === "setSetting") return json(setSetting(d.key, d.value));
+  if (d.action === "setPrice") return json(setPrice(d.id, d.price));
 
   // Default: an accepted order → one row on the first tab
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
@@ -74,6 +75,14 @@ function setSetting(key, value) {
   const keys = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map((r) => String(r[0])) : [];
   const i = keys.indexOf(String(key));
   if (i < 0) sh.appendRow([key, value]); else sh.getRange(i + 2, 2).setValue(value);
+  return { ok: true };
+}
+function setPrice(id, price) {
+  const sh = menuSheet();
+  const ids = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map((r) => String(r[0])) : [];
+  const i = ids.indexOf(String(id));
+  if (i < 0) return { ok: false, error: "dish not in Menu tab" };
+  sh.getRange(i + 2, 4).setValue(Number(price));
   return { ok: true };
 }
 function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
