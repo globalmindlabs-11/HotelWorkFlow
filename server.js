@@ -48,9 +48,10 @@ function toCarousel(to, c) {
       header: { type: "image", image: { link: photos[i] } },
       body: { text: (d.available ? `*${d.name}* · ₹${d.price}\n${d.desc}` : `*${d.name}* · ₹${d.price}\n*${NA}*`).slice(0, 160) },
       action: { buttons: [
-        d.available ? { type: "quick_reply", quick_reply: { id: `order:${d.id}`, title: "➕ Add to cart" } }
-                    : { type: "quick_reply", quick_reply: { id: `na:${d.id}`, title: NA } },
-        { type: "quick_reply", quick_reply: { id: c.back, title: "⬅️ Back" } },
+        ...(d.available ? [{ type: "quick_reply", quick_reply: { id: `add1:${d.id}`, title: "➕ Add 1" } },
+                           { type: "quick_reply", quick_reply: { id: `order:${d.id}`, title: "🔢 Qty" } }]
+                        : [{ type: "quick_reply", quick_reply: { id: `na:${d.id}`, title: NA } },
+                           { type: "quick_reply", quick_reply: { id: c.back, title: "⬅️ Back" } }]),
       ] },
     })) } } };
 }

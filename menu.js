@@ -147,7 +147,7 @@ function screen(id, cart = {}) {
     const cat = CATEGORIES[kind];
     return {
       // Photo cards (carousel). The server sends these when every dish has a photo, else the list below.
-      cards: { key: kind, title: `${cat.emoji} ${cat.title}`, text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *Add to cart* on the ones you like.` + ORDER_TIP,
+      cards: { key: kind, title: `${cat.emoji} ${cat.title}`, text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *➕ Add 1* on each dish you want (tap again for more), or *🔢 Qty* to pick a number.` + ORDER_TIP,
                dishes: cat.dishes, back: cat.back },
       text: `${cat.emoji} *${cat.title}*\n\nTap *View dishes* and pick one to see details.` + ORDER_TIP,
       list: { button: "View dishes", rows: cat.dishes.map((d) => ({ id: `dish:${d.id}`, title: d.name,
@@ -179,16 +179,13 @@ function screen(id, cart = {}) {
     if (!d) return screen("main", cart);
     if (!d.available) return naScreen(d);
     cart[d.id] = (cart[d.id] || 0) + n;
-    // Straight back to this category's dishes, so the next one is two taps away. "Done" shows the cart.
-    const key = d.id.split("_")[0], cat = CATEGORIES[key];
-    const more = cat.dishes.filter((x) => x.available && x.id !== d.id).slice(0, 9);
-    return {
-      text: `✅ Added ${n} × *${d.name}*${cart[d.id] > n ? ` (now ${cart[d.id]})` : ""}\n\n🛒 *Your cart*\n${cartLines(cart)}\n*Total: ₹${cartTotal(cart)}*\n\n` +
-        `Tap *Add more / Done* to add another ${cat.title.replace(" Menu", "").toLowerCase()} dish, or pick *Done* to see your cart and check out.`,
-      list: { button: "Add more / Done", rows: [
-        ...more.map((x) => ({ id: `order:${x.id}`, title: x.name.slice(0, 24), description: `₹${x.price}${cart[x.id] ? ` · ${cart[x.id]} in cart` : ""}` })),
-        { id: "cart", title: "✅ Done · view cart", description: `${cartCount(cart)} item${cartCount(cart) > 1 ? "s" : ""} · ₹${cartTotal(cart)}` }] },
-    };
+    return addedScreen(cart, d, n);
+  }
+  if (kind === "add1") {
+    const d = findDish(arg); if (!d) return screen("main", cart);
+    if (!d.available) return naScreen(d);
+    cart[d.id] = (cart[d.id] || 0) + 1;
+    return addedScreen(cart, d, 1);
   }
   if (kind === "cart") return cartScreen(cart);
   if (kind === "clear") { for (const k of Object.keys(cart)) delete cart[k];
@@ -231,6 +228,15 @@ function dropUnavailable(cart) {
   const gone = [];
   for (const id of Object.keys(cart)) { const d = findDish(id); if (!d || !d.available) { if (d) gone.push(d.name); delete cart[id]; } }
   return gone;
+}
+// Short reply after adding from a photo card: the cards stay above, so customers keep tapping Add there.
+function addedScreen(cart, d, n) {
+  const key = d.id.split("_")[0];
+  return {
+    text: `✅ Added ${n} × *${d.name}* · now *${cart[d.id]}* in cart\n🛒 ${cartCount(cart)} item${cartCount(cart) > 1 ? "s" : ""} · *₹${cartTotal(cart)}*\n\n` +
+      `Tap *➕ Add 1* again on any dish card above to add more.`,
+    buttons: [{ id: "checkout", title: "✅ Checkout" }, { id: "cart", title: "🛒 View cart" }, { id: key, title: "🔄 Show dishes" }],
+  };
 }
 function cartScreen(cart, head) {
   const n = cartCount(cart);
