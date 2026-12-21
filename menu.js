@@ -179,7 +179,16 @@ function screen(id, cart = {}) {
     if (!d) return screen("main", cart);
     if (!d.available) return naScreen(d);
     cart[d.id] = (cart[d.id] || 0) + n;
-    return cartScreen(cart, `✅ Added ${n} × *${d.name}*${cart[d.id] > n ? ` (now ${cart[d.id]})` : ""}`);
+    // Straight back to this category's dishes, so the next one is two taps away. "Done" shows the cart.
+    const key = d.id.split("_")[0], cat = CATEGORIES[key];
+    const more = cat.dishes.filter((x) => x.available && x.id !== d.id).slice(0, 9);
+    return {
+      text: `✅ Added ${n} × *${d.name}*${cart[d.id] > n ? ` (now ${cart[d.id]})` : ""}\n\n🛒 *Your cart*\n${cartLines(cart)}\n*Total: ₹${cartTotal(cart)}*\n\n` +
+        `Tap *Add more / Done* to add another ${cat.title.replace(" Menu", "").toLowerCase()} dish, or pick *Done* to see your cart and check out.`,
+      list: { button: "Add more / Done", rows: [
+        ...more.map((x) => ({ id: `order:${x.id}`, title: x.name.slice(0, 24), description: `₹${x.price}${cart[x.id] ? ` · ${cart[x.id]} in cart` : ""}` })),
+        { id: "cart", title: "✅ Done · view cart", description: `${cartCount(cart)} item${cartCount(cart) > 1 ? "s" : ""} · ₹${cartTotal(cart)}` }] },
+    };
   }
   if (kind === "cart") return cartScreen(cart);
   if (kind === "clear") { for (const k of Object.keys(cart)) delete cart[k];
