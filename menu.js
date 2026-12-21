@@ -220,7 +220,7 @@ function screen(id, cart = {}) {
       buttons: [{ id: "main", title: "🏠 Main menu" }] };
     return {
       text: (gone.length ? `😔 Removed (not available now): ${gone.join(", ")}\n\n` : "") +
-        `🧾 *Your order*\n${cartLines(cart)}\n\n*Total: ₹${cartTotal(cart)}*\n\nHow would you like it?` +
+        `🧾 *Your order*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}\n\nHow would you like it?` +
         (canDeliver(cart) ? "" : `\n_(Delivery is for orders of ₹${MIN_DELIVERY} or more.)_`),
       buttons: [{ id: "done:cart:dine", title: "🍽️ Dine-in" }, { id: "done:cart:take", title: "🥡 Takeaway" }, { id: "done:cart:deliv", title: "🛵 Delivery" }],
     };
@@ -247,6 +247,20 @@ const cartItems = (cart) => Object.entries(cart).map(([id, qty]) => ({ d: findDi
 const cartCount = (cart) => cartItems(cart).reduce((n, x) => n + x.qty, 0);
 const cartTotal = (cart) => cartItems(cart).reduce((s, x) => s + x.qty * x.d.price, 0);
 const cartLines = (cart) => cartItems(cart).map((x) => `${x.qty} × ${x.d.name} · ₹${x.qty * x.d.price}`).join("\n");
+// ---- Discount on big orders. The owner changes it on WhatsApp ("discount 10% 2000", "discount 200", "discount off");
+// it's saved in the sheet's Settings tab. type: "percent" or "flat" (₹). min: order total needed. value 0 = off.
+const DISCOUNT = { type: "percent", value: 10, min: 2000 };
+const discountName = () => DISCOUNT.value > 0 ? (DISCOUNT.type === "flat" ? `₹${DISCOUNT.value} off` : `${DISCOUNT.value}% off`) + ` on orders of ₹${DISCOUNT.min} or more` : "";
+function discountFor(subtotal) {
+  if (!(DISCOUNT.value > 0) || subtotal < DISCOUNT.min) return 0;
+  return Math.min(subtotal, Math.round(DISCOUNT.type === "flat" ? DISCOUNT.value : subtotal * DISCOUNT.value / 100));
+}
+// Lines under the cart total: the discount, or how much more to add to get it.
+function totalLines(sub) {
+  const off = discountFor(sub);
+  if (off) return `*Total: ₹${sub}*\n🎉 Discount (${DISCOUNT.type === "flat" ? `₹${DISCOUNT.value}` : `${DISCOUNT.value}%`} on ₹${DISCOUNT.min}+): −₹${off}\n*To pay: ₹${sub - off}*`;
+  return `*Total: ₹${sub}*` + (DISCOUNT.value > 0 && sub >= DISCOUNT.min / 2 ? `\n💡 Add ₹${DISCOUNT.min - sub} more to get ${DISCOUNT.type === "flat" ? `₹${DISCOUNT.value}` : `${DISCOUNT.value}%`} off.` : "");
+}
 const canDeliver = (cart) => cartTotal(cart) >= MIN_DELIVERY;
 function dropUnavailable(cart) {
   const gone = [];
@@ -283,7 +297,7 @@ function cartScreen(cart, head) {
   const n = cartCount(cart);
   if (!n) return { text: "🛒 Your cart is empty. Pick a dish to add it.", buttons: [{ id: "main", title: "🏠 Main menu" }] };
   return {
-    text: (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n*Total: ₹${cartTotal(cart)}*`,
+    text: (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`,
     buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
   };
 }
@@ -400,6 +414,9 @@ function newOrder(cart, modeKey, from, name) {
   const o = { id, from, name: name || "", dish: cartItems(cart).map((x) => `${x.qty} × ${x.d.name}`).join(", "),
            lines: cartLines(cart), price: cartTotal(cart), mode: MODES[modeKey] || "Dine-in",
            status: "awaiting_payment", location: "", address: "", created: new Date().toISOString() };
+  const sub = o.price, off = discountFor(sub);
+  if (off) { o.subtotal = sub; o.discount = off; o.price = sub - off;
+    o.lines += `\nSubtotal ₹${sub} · Discount −₹${off}`; o.dish += ` (discount −₹${off})`; }
   for (const k of Object.keys(cart)) delete cart[k];
   return o;
 }
@@ -447,4 +464,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen };

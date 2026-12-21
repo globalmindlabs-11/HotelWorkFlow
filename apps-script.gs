@@ -12,6 +12,7 @@ function doPost(e) {
   if (d.action === "menu") return json(readMenu(d.dishes || []));
   if (d.action === "setAvailable") return json(setAvailable(d.id, d.available));
   if (d.action === "report") return json(readOrders());
+  if (d.action === "setSetting") return json(setSetting(d.key, d.value));
 
   // Default: an accepted order → one row on the first tab
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
@@ -35,7 +36,7 @@ function readMenu(dishes) {
   const ids = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map((r) => String(r[0])) : [];
   dishes.filter((x) => ids.indexOf(x.id) < 0).forEach((x) => sh.appendRow([x.id, x.name, x.category, x.price, "Yes"]));
   const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
-  return { ok: true, rows: rows.map((r) => ({ id: String(r[0]), price: r[3], available: String(r[4]) })) };
+  return { ok: true, rows: rows.map((r) => ({ id: String(r[0]), price: r[3], available: String(r[4]) })), settings: readSettings() };
 }
 function setAvailable(id, available) {
   const sh = menuSheet();
@@ -55,5 +56,24 @@ function readOrders() {
     if (!(t instanceof Date)) { try { t = Utilities.parseDate(String(t), "Asia/Kolkata", "dd-MMM-yyyy HH:mm"); } catch (e) { t = null; } }
     return { t: t ? t.getTime() : 0, amt: Number(String(r[5]).replace(/[^0-9.]/g, "")) || 0 };
   }) };
+}
+// The "Settings" tab: Setting | Value rows (e.g. discount). Created on first use.
+function settingsSheet() {
+  const ss = SpreadsheetApp.getActiveSpreadsheet();
+  let sh = ss.getSheetByName("Settings");
+  if (!sh) { sh = ss.insertSheet("Settings"); sh.appendRow(["Setting", "Value"]); }
+  return sh;
+}
+function readSettings() {
+  const sh = settingsSheet(); const out = {};
+  if (sh.getLastRow() > 1) sh.getRange(2, 1, sh.getLastRow() - 1, 2).getValues().forEach((r) => { if (r[0]) out[String(r[0])] = String(r[1]); });
+  return out;
+}
+function setSetting(key, value) {
+  const sh = settingsSheet();
+  const keys = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 1).getValues().map((r) => String(r[0])) : [];
+  const i = keys.indexOf(String(key));
+  if (i < 0) sh.appendRow([key, value]); else sh.getRange(i + 2, 2).setValue(value);
+  return { ok: true };
 }
 function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }
