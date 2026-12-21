@@ -48,10 +48,9 @@ function toCarousel(to, c) {
       header: { type: "image", image: { link: photos[i] } },
       body: { text: (d.available ? `*${d.name}* · ₹${d.price}\n${d.desc}` : `*${d.name}* · ₹${d.price}\n*${NA}*`).slice(0, 160) },
       action: { buttons: [
-        ...(d.available ? [{ type: "quick_reply", quick_reply: { id: `inc:${d.id}`, title: "➕" } },
-                           { type: "quick_reply", quick_reply: { id: `dec:${d.id}`, title: "➖" } }]
-                        : [{ type: "quick_reply", quick_reply: { id: `na:${d.id}`, title: NA } },
-                           { type: "quick_reply", quick_reply: { id: c.back, title: "⬅️ Back" } }]),
+        d.available ? { type: "quick_reply", quick_reply: { id: `order:${d.id}`, title: "🛒 Add to cart" } }
+                    : { type: "quick_reply", quick_reply: { id: `na:${d.id}`, title: NA } },
+        { type: "quick_reply", quick_reply: { id: c.back, title: "⬅️ Back" } },
       ] },
     })) } } };
 }
@@ -133,7 +132,7 @@ const catalogMessage = (to) => ({ messaging_product: "whatsapp", recipient_type:
   type: "catalog_message", body: { text: "🛒 *Order from the full menu*\nTap *View catalog*, add dishes with *+* and *−* to set how many, then open your cart and tap *Send*." },
   action: { name: "catalog_message", parameters: { thumbnail_product_retailer_id: (allDishes().find((d) => d.available) || allDishes()[0]).id } } } });
 // A category opens as a list from the catalog (photos, prices, + / −).
-let catalogOff = false;
+let catalogOffUntil = 0;
 function toProductList(to, c) {
   if (!CATALOG_ID) return null;
   const off = c.dishes.filter((d) => !d.available).map((d) => d.name);
@@ -172,11 +171,11 @@ async function send(payload) {
   return res.ok;
 }
 async function say(to, s) {
-  const plist = s.cards && !catalogOff && toProductList(to, s.cards);
+  const plist = s.cards && Date.now() > catalogOffUntil && toProductList(to, s.cards);
   if (plist) {
     if (await send(plist)) return true;
-    catalogOff = true; // e.g. catalog not connected yet or blocked by Meta: photo cards until the next restart
-    console.error("Catalog list refused: using photo cards until the next restart.");
+    catalogOffUntil = Date.now() + 5 * 60000; // e.g. dishes still under Meta's review: photo cards for 5 minutes, then try again
+    console.error("Catalog list refused: using photo cards for 5 minutes, then trying the catalog again.");
   }
   if (s.menuLink) { const ok = await send(toWhatsApp(to, s)); return ok; }
   const form = s.cards && toFlow(to, s.cards);
