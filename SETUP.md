@@ -129,6 +129,20 @@ Orders are taken from **12 PM to 12 AM (midnight)** (India time) every day. Outs
 
 To change the hours, add `OPEN_TIME` and `CLOSE_TIME` on Render in 24-hour form, e.g. `11:30` and `22:45`. Closing after midnight works too (e.g. `01:00`).
 
+## 20-second cancel after paying
+
+After the customer taps *I've paid* (or types *paid*), the bot sends "✅ Order #… placed" with a *❌ Cancel order* button. For 20 seconds the order is on hold: the owner gets nothing yet and nothing is written to the sheet.
+
+- **Cancel within 20 seconds:** the customer is told the money will be refunded to their UPI. The owner gets "Order #… cancelled · refund ₹… to +number" and refunds it from their UPI app. The order goes into the Orders tab with status *Cancelled* (reports ignore it).
+- **No tap:** after 20 seconds the owner gets the usual Accept / Reject alert.
+- **Tap after 20 seconds:** "Sorry, order #… has already gone to the kitchen. Please call us on …".
+
+The phone number in that last message is `OWNER_NUMBER`. To show a different number (for example the restaurant's landline), add `RESTAURANT_PHONE` on Render (digits with country code, e.g. `918012345678`). To change the 20 seconds, add `UNDO_SECONDS`.
+
+## Order numbers
+
+Order numbers are the India date and time of the order, then a 2-digit counter: `ddMMyyyyHHmmss` + `01`. An order at 11:07:10 PM on 21 Dec 2026 is **2112202623071001**; a second order in that same second is **2112202623071002**. The counter starts again at 01 every second. The sheet stores the number as text so Google Sheets doesn't round it.
+
 ## Delivery minimum
 Delivery is only offered when the cart total is ₹500 or more. Below that, the customer is told how much more to add, or can pick Takeaway or Dine-in. Change `MIN_DELIVERY` in `menu.js` to move the limit. In the Google Sheet, the Dish column lists every dish with its quantity, e.g. `2 × Crab Sukka, 1 × Neer Dosa (4 pcs)`, and Amount is the total.
 

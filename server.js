@@ -9,16 +9,19 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder, DISCOUNT, discountName, todayIST, RESTAURANT, cartScreen } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder, DISCOUNT, discountName, todayIST, RESTAURANT, cartScreen, UNDO_SECS } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
-        PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", WABA_ID = "", CATALOG_ID = "", OPEN_TIME, CLOSE_TIME } = process.env;
+        PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", WABA_ID = "", CATALOG_ID = "", OPEN_TIME, CLOSE_TIME,
+        RESTAURANT_PHONE = "" } = process.env;
 if (OPEN_TIME) HOURS.open = OPEN_TIME;
 if (CLOSE_TIME) HOURS.close = CLOSE_TIME;
 const PORT = process.env.PORT || 3000;
 const GRAPH = "https://graph.facebook.com/v21.0";
 const owner = OWNER_NUMBER.replace(/\D/g, "");
+const callNumber = RESTAURANT_PHONE.replace(/\D/g, "") || owner; // shown when a cancel comes too late
+const UNDO_MS = Number(process.env.UNDO_SECONDS || UNDO_SECS) * 1000;
 
 // Orders live in memory: fine for a demo. A restart clears unfinished orders (accepted ones are in the sheet).
 const orders = new Map();        // order id → order
@@ -367,12 +370,26 @@ async function askPayment(to, o) {
   if (PUBLIC_URL && await payButton(to, o)) return;
   return say(to, orderMsg.pay(o, UPI_ID, UPI_NAME));
 }
+// After "I've paid" the customer gets 20 seconds to cancel. Only then does the owner (the kitchen) see the order.
 async function markPaid(from, o, via) {
-  o.status = "awaiting_owner"; o.payVia = via;
-  await say(from, orderMsg.waiting(o));
+  o.status = "placed_hold"; o.payVia = via; o.holdUntil = Date.now() + UNDO_MS;
+  await say(from, orderMsg.placed(o, Math.round(UNDO_MS / 1000)));
+  setTimeout(() => releaseOrder(o).catch((e) => console.error("Release failed", o.id, e)), UNDO_MS);
+}
+async function releaseOrder(o) {
+  if (o.status !== "placed_hold") return; // cancelled in time
+  o.status = "awaiting_owner";
+  await say(o.from, orderMsg.waiting(o));
   if (!owner) return console.error("OWNER_NUMBER not set; order", o.id, "waits forever");
   const ok = await say(owner, orderMsg.owner(o));
   if (!ok) console.error("Could not reach the owner. They must message this number once every 24 hours.");
+}
+async function undoOrder(from, o) {
+  if (o.status !== "placed_hold" || Date.now() > o.holdUntil) return say(from, orderMsg.tooLate(o, callNumber));
+  o.status = "cancelled"; o.cancelled = new Date().toISOString();
+  await say(from, orderMsg.undone(o));
+  if (owner) await say(owner, orderMsg.undoOwner(o));
+  await saveToSheet({ ...o, status: "Cancelled" });
 }
 const GREETINGS = ["hi", "hii", "hello", "hey", "menu", "start", "hai"];
 const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "non-veg": "nonveg", "2": "nonveg",
@@ -416,7 +433,7 @@ async function handle(msg, name) {
 
   // Outside opening hours: customers get the "not accepting orders" message.
   // An order that's already under way (paying, sharing the location) can still finish.
-  const finishing = ["paid", "cancel", "addr_ok", "addr_edit", "contact"].includes(kind)
+  const finishing = ["paid", "cancel", "undo", "addr_ok", "addr_edit", "contact"].includes(kind)
     || awaitingLocation.has(from) || awaitingAddress.has(from) || /^(paid|i paid|i have paid|payment done|done)$/i.test(text);
   if (from !== owner && !isOpen() && !finishing) return say(from, closedScreen());
 
@@ -473,6 +490,11 @@ async function handle(msg, name) {
     const o = orders.get(addrId); awaitingAddress.delete(from);
     o.address = text.slice(0, 300);
     return say(from, orderMsg.confirmAddress(o));
+  }
+  if (kind === "undo") {
+    const o = orders.get(a);
+    if (!o || o.from !== from) return say(from, screen("main"));
+    return undoOrder(from, o);
   }
   if (kind === "paid" || kind === "cancel") {
     const o = orders.get(a);

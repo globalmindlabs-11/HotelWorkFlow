@@ -410,10 +410,20 @@ const closedScreen = () => ({
 
 const MODES = { dine: "Dine-in", take: "Takeaway", deliv: "Delivery" };
 // Turns the cart into an order and empties the cart. null if nothing in it can be ordered.
+// Order number: India date and time ddMMyyyyHHmmss + a 2-digit counter for orders in the same second.
+// Example: 21 Dec 2026, 11:07:10 PM, first order of that second → "2112202623071001".
+let idSecond = "", idCount = 0;
+function orderId(now = Date.now()) {
+  const t = new Date(now + 330 * 60000), p = (n) => String(n).padStart(2, "0");
+  const sec = p(t.getUTCDate()) + p(t.getUTCMonth() + 1) + t.getUTCFullYear()
+    + p(t.getUTCHours()) + p(t.getUTCMinutes()) + p(t.getUTCSeconds());
+  idCount = sec === idSecond ? idCount + 1 : 1; idSecond = sec;
+  return sec + p(idCount);
+}
 function newOrder(cart, modeKey, from, name) {
   dropUnavailable(cart);
   if (!cartCount(cart)) return null;
-  const id = "CV" + Date.now().toString(36).slice(-4).toUpperCase() + Math.random().toString(36).slice(2, 4).toUpperCase();
+  const id = orderId();
   const o = { id, from, name: name || "", dish: cartItems(cart).map((x) => `${x.qty} × ${x.d.name}`).join(", "),
            lines: cartLines(cart), price: cartTotal(cart), mode: MODES[modeKey] || "Dine-in",
            status: "awaiting_payment", location: "", address: "", created: new Date().toISOString() };
@@ -424,6 +434,7 @@ function newOrder(cart, modeKey, from, name) {
   return o;
 }
 const mapsLink = (lat, lng) => `https://maps.google.com/?q=${lat},${lng}`;
+const UNDO_SECS = 20;
 const orderMsg = {
   // Pay first: shown with the "Pay via UPI" button; "I've paid" only comes after the pay link is opened.
   payFirst: (o, upiId, payee) =>
@@ -464,7 +475,16 @@ const orderMsg = {
     text: `⚠️ We couldn't confirm the payment for order #${o.id}. If money was deducted, please reply here with the UTR number and our team will check.`,
     buttons: [{ id: "main", title: "🏠 Main menu" }],
   }),
+  // 20-second window after paying: the order waits before it reaches the kitchen.
+  placed: (o, secs) => ({
+    text: `✅ *Order #${o.id} placed*\n${o.lines || o.dish}\n\n*Paid: ₹${o.price}* · ${o.mode}\n\n⏳ Changed your mind? Tap *Cancel* within ${secs} seconds.`,
+    buttons: [{ id: `undo:${o.id}`, title: "❌ Cancel order" }],
+  }),
+  undone: (o) => ({ text: `Order #${o.id} cancelled. Your ₹${o.price} will be refunded to your UPI by the restaurant shortly.`,
+    buttons: [{ id: "main", title: "🏠 Main menu" }] }),
+  undoOwner: (o) => ({ text: `❌ Order #${o.id} cancelled by the customer before it reached you.\nRefund ₹${o.price} to +${o.from}${o.name ? " (" + o.name + ")" : ""}.` }),
+  tooLate: (o, phone) => ({ text: `Sorry, order #${o.id} has already gone to the kitchen. Please call us${phone ? " on +" + phone : ""} to change it.` }),
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, todayIST, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, todayIST, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen, UNDO_SECS, orderId };

@@ -25,7 +25,7 @@ function doPost(e) {
   // Default: an accepted order → one row on the Orders tab
   const sheet = ordersSheet();
   const when = Utilities.formatDate(new Date(d.accepted || Date.now()), TZ, "dd-MMM-yyyy HH:mm");
-  sheet.appendRow([d.id, when, d.name, "'+" + d.from, d.dish, d.price, d.mode, "Paid", [d.address, d.location].filter(String).join("\n")]);
+  sheet.appendRow(["'" + d.id, when, d.name, "'+" + d.from, d.dish, d.price, d.mode, d.status === "Cancelled" ? "Cancelled" : "Paid", [d.address, d.location].filter(String).join("\n")]);
   return ContentService.createTextOutput("ok");
 }
 
