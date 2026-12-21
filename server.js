@@ -133,6 +133,7 @@ const catalogMessage = (to) => ({ messaging_product: "whatsapp", recipient_type:
   type: "catalog_message", body: { text: "🛒 *Order from the full menu*\nTap *View catalog*, add dishes with *+* and *−* to set how many, then open your cart and tap *Send*." },
   action: { name: "catalog_message", parameters: { thumbnail_product_retailer_id: (allDishes().find((d) => d.available) || allDishes()[0]).id } } } });
 // A category opens as a list from the catalog (photos, prices, + / −).
+let catalogOff = false;
 function toProductList(to, c) {
   if (!CATALOG_ID) return null;
   const off = c.dishes.filter((d) => !d.available).map((d) => d.name);
@@ -171,9 +172,13 @@ async function send(payload) {
   return res.ok;
 }
 async function say(to, s) {
-  const plist = s.cards && toProductList(to, s.cards);
-  if (plist && await send(plist)) return true; // falls back to the form / photo cards if the catalog isn't ready
-  if (s.menuLink) { const ok = await send(toWhatsApp(to, s)); if (ok && CATALOG_ID) await send(catalogMessage(to)); return ok; }
+  const plist = s.cards && !catalogOff && toProductList(to, s.cards);
+  if (plist) {
+    if (await send(plist)) return true;
+    catalogOff = true; // e.g. catalog not connected yet or blocked by Meta: photo cards until the next restart
+    console.error("Catalog list refused: using photo cards until the next restart.");
+  }
+  if (s.menuLink) { const ok = await send(toWhatsApp(to, s)); return ok; }
   const form = s.cards && toFlow(to, s.cards);
   if (form) {
     if (await send(form)) return true;

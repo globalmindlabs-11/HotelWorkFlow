@@ -106,7 +106,7 @@ If nothing comes back, check **Logs** on Render. `401` means the token expired (
 ---
 
 ## Step 5. WhatsApp catalog: menu with photos and + / − inside WhatsApp (about 15 minutes)
-With a catalog, the welcome message is followed by a **View catalog** button, and each category (Veg, Seafood…) opens as a WhatsApp list. Customers add dishes with **+ / −**, open the cart and tap **Send**. The bot receives the whole cart and goes on to Checkout. The bot fills the catalog itself (names, prices, photos) every time it starts, so there's no file to upload.
+With a catalog, each category (Veg, Seafood…) opens as a WhatsApp list instead of the photo cards; everything else stays the same. Customers add dishes with **+ / −**, open the cart and tap **Send**. The bot receives the whole cart and goes on to Checkout. The bot fills the catalog itself (names, prices, photos) every time it starts, so there's no file to upload.
 
 1. **Create the catalog:** business.facebook.com > **Commerce Manager** > **Add catalog** > type **Ecommerce** > **Upload product info** > pick your business > Create. Don't add any items.
 2. **Connect it to WhatsApp:** WhatsApp Manager > **Account tools > Catalog** > **Choose a catalog** > pick it > **Connect catalog**. Turn on **Show catalog icon in chat header** and **Show add to cart button**.
