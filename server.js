@@ -9,7 +9,7 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder, DISCOUNT, discountName, RESTAURANT, cartScreen } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder, DISCOUNT, discountName, todayIST, RESTAURANT, cartScreen } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
@@ -219,20 +219,20 @@ async function sheetCall(body) {
 }
 // Owner's "discount": show it, or change it. "discount 10% 2000" · "discount 200 1500" (₹200 flat) · "discount 15%" · "discount off"
 async function discountCommand(text) {
-  const usage = "\n\nTo change it, send:\n• *discount 10% 2000*: 10% off on orders of ₹2000 or more\n• *discount 200 2000*: ₹200 off on orders of ₹2000 or more\n• *discount off*: no discount";
+  const usage = "\n\nTo switch it on for today, send:\n• *discount 10% 2000*: 10% off on orders of ₹2000 or more\n• *discount 200 2000*: ₹200 off on orders of ₹2000 or more\n• *discount off*: no discount";
   const m = text.trim().match(/^discount\s*(.*)$/i); const arg = (m ? m[1] : "").toLowerCase().replace(/₹/g, " ").replace(/\b(rs\.?|inr|above|over|on|orders?|of|min|minimum)\b/g, " ").replace(/\s+/g, " ").trim();
-  if (!arg) return { text: `🎉 *Discount now:* ${discountName() || "off"}` + usage };
+  if (!arg) return { text: `🎉 *Discount today:* ${discountName() || "off"}` + "\n(A discount lasts only for the day it's switched on.)" + usage };
   if (/^(off|0|none|stop)$/.test(arg)) { DISCOUNT.value = 0; }
   else {
     const p = arg.match(/^(\d+(?:\.\d+)?)\s*(%|percent)?\s*(\d+)?$/);
     if (!p) return { text: "I didn't understand that." + usage };
     const val = +p[1], pct = !!p[2], min = p[3] ? +p[3] : DISCOUNT.min;
     if (pct && val > 90) return { text: "That's more than 90% off, please check the number." + usage };
-    Object.assign(DISCOUNT, { type: pct ? "percent" : "flat", value: val, min });
+    Object.assign(DISCOUNT, { type: pct ? "percent" : "flat", value: val, min, day: todayIST() });
   }
-  const res = await sheetCall({ action: "setSetting", key: "discount", value: `${DISCOUNT.type} ${DISCOUNT.value} ${DISCOUNT.min}` });
+  const res = await sheetCall({ action: "setSetting", key: "discount", value: `${DISCOUNT.type} ${DISCOUNT.value} ${DISCOUNT.min} ${DISCOUNT.day}` });
   const saved = res && res.ok;
-  return { text: `✅ *Discount set:* ${discountName() || "off"}` + (saved ? "" : "\n\n⚠️ Not saved to the sheet (update apps-script.gs to the latest version), so it resets if the server restarts.") };
+  return { text: `✅ *Discount set:* ${discountName() || "off"}` + (discountName() ? "\n⏰ For *today only*. It switches off by itself at midnight." : "") + (saved ? "" : "\n\n⚠️ Not saved to the sheet (update apps-script.gs to the latest version), so it resets if the server restarts.") };
 }
 
 // Owner's "report": orders and money for today, this week (from Monday), this month and all time (India time).
@@ -269,7 +269,7 @@ async function loadMenu(force) {
   }
   // Discount saved by the owner, e.g. "percent 10 2000" (type value minimum)
   const ds = res.settings && res.settings.discount;
-  if (ds) { const [type, value, min] = String(ds).split(/\s+/); if (["percent", "flat"].includes(type)) Object.assign(DISCOUNT, { type, value: +value || 0, min: +min || 0 }); }
+  if (ds) { const [type, value, min, day] = String(ds).split(/\s+/); if (["percent", "flat"].includes(type)) Object.assign(DISCOUNT, { type, value: +value || 0, min: +min || 0, day: day || "" }); }
 }
 async function setAvailable(d, on) {
   d.available = on;

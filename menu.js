@@ -249,17 +249,20 @@ const cartTotal = (cart) => cartItems(cart).reduce((s, x) => s + x.qty * x.d.pri
 const cartLines = (cart) => cartItems(cart).map((x) => `${x.qty} × ${x.d.name} · ₹${x.qty * x.d.price}`).join("\n");
 // ---- Discount on big orders. The owner changes it on WhatsApp ("discount 10% 2000", "discount 200", "discount off");
 // it's saved in the sheet's Settings tab. type: "percent" or "flat" (₹). min: order total needed. value 0 = off.
-const DISCOUNT = { type: "percent", value: 10, min: 2000 };
-const discountName = () => DISCOUNT.value > 0 ? (DISCOUNT.type === "flat" ? `₹${DISCOUNT.value} off` : `${DISCOUNT.value}% off`) + ` on orders of ₹${DISCOUNT.min} or more` : "";
+// It's off by default and lasts only for the day it was switched on (India time); next day it's off again.
+const DISCOUNT = { type: "percent", value: 0, min: 2000, day: "" };
+const todayIST = () => new Date(Date.now() + 330 * 60000).toISOString().slice(0, 10);
+const discountOn = () => DISCOUNT.value > 0 && DISCOUNT.day === todayIST();
+const discountName = () => discountOn() ? (DISCOUNT.type === "flat" ? `₹${DISCOUNT.value} off` : `${DISCOUNT.value}% off`) + ` on orders of ₹${DISCOUNT.min} or more` : "";
 function discountFor(subtotal) {
-  if (!(DISCOUNT.value > 0) || subtotal < DISCOUNT.min) return 0;
+  if (!discountOn() || subtotal < DISCOUNT.min) return 0;
   return Math.min(subtotal, Math.round(DISCOUNT.type === "flat" ? DISCOUNT.value : subtotal * DISCOUNT.value / 100));
 }
 // Lines under the cart total: the discount, or how much more to add to get it.
 function totalLines(sub) {
   const off = discountFor(sub);
   if (off) return `*Total: ₹${sub}*\n🎉 Discount (${DISCOUNT.type === "flat" ? `₹${DISCOUNT.value}` : `${DISCOUNT.value}%`} on ₹${DISCOUNT.min}+): −₹${off}\n*To pay: ₹${sub - off}*`;
-  return `*Total: ₹${sub}*` + (DISCOUNT.value > 0 && sub >= DISCOUNT.min / 2 ? `\n💡 Add ₹${DISCOUNT.min - sub} more to get ${DISCOUNT.type === "flat" ? `₹${DISCOUNT.value}` : `${DISCOUNT.value}%`} off.` : "");
+  return `*Total: ₹${sub}*` + (discountOn() && sub >= DISCOUNT.min / 2 ? `\n💡 Add ₹${DISCOUNT.min - sub} more to get ${DISCOUNT.type === "flat" ? `₹${DISCOUNT.value}` : `${DISCOUNT.value}%`} off.` : "");
 }
 const canDeliver = (cart) => cartTotal(cart) >= MIN_DELIVERY;
 function dropUnavailable(cart) {
@@ -464,4 +467,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, todayIST, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen };

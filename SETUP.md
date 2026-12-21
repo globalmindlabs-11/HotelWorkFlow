@@ -145,18 +145,18 @@ From the owner's WhatsApp (the `OWNER_NUMBER`), send the bot:
 Customers then see the dish photo in grey with **NOT AVAILABLE** on it, the card says 🚫 Not Available, and there is no Order button. A setting stays until the owner changes it (there is no automatic reset each morning). Your own photos in `images/` show Not Available in the card text only, not on the photo.
 
 ## Owner: discount on big orders
-Default: **10% off on orders of ₹2000 or more**. Customers see it in the cart (*Discount −₹… · To pay ₹…*) and get a nudge like *Add ₹100 more to get 10% off* when they're close. The UPI amount, the owner's alert and the sheet's Amount column use the discounted price; the Dish column notes the discount.
+**Off by default.** When the owner switches it on, it applies **for that day only** (India time) and switches off by itself at midnight. While it's on, customers see it in the cart (*Discount −₹… · To pay ₹…*) and get a nudge like *Add ₹100 more to get 10% off* when they're close. The UPI amount, the owner's alert and the sheet's Amount column use the discounted price; the Dish column notes the discount.
 
 From the owner's WhatsApp:
 | Send | What happens |
 |---|---|
 | `discount` | Shows the current offer |
-| `discount 10% 2000` | 10% off on orders of ₹2000 or more |
-| `discount 200 2000` | ₹200 off on orders of ₹2000 or more |
+| `discount 10% 2000` | Today only: 10% off on orders of ₹2000 or more |
+| `discount 200 2000` | Today only: ₹200 off on orders of ₹2000 or more |
 | `discount 15%` | Change only the % (keeps the minimum) |
 | `discount off` | No discount |
 
-It's saved in the sheet's **Settings** tab (created by itself), so it survives restarts. Needs the latest `apps-script.gs` deployed as a New version.
+It's saved (with today's date) in the sheet's **Settings** tab, so a restart during the day keeps it. Needs the latest `apps-script.gs` deployed as a New version.
 
 ## Owner: sales report
 From the owner's WhatsApp, send **report**. The bot replies with the number of accepted orders and the total amount for **today**, **this week** (from Monday), **this month** and **all time**, counted from the Google Sheet (India time). Tap **🔄 Refresh** for fresh numbers.
