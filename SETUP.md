@@ -144,29 +144,30 @@ From the owner's WhatsApp (the `OWNER_NUMBER`), send the bot:
 
 Customers then see the dish photo in grey with **NOT AVAILABLE** on it, the card says 🚫 Not Available, and there is no Order button. A setting stays until the owner changes it (there is no automatic reset each morning). Your own photos in `images/` show Not Available in the card text only, not on the photo.
 
-## Owner: changing prices
-From the owner's WhatsApp:
+## The Google Sheet is the control panel
+After the latest `apps-script.gs` is deployed, the sheet has two tabs (both made by themselves):
+
+**Menu (first tab):** one row per dish: Dish ID, Dish, Category, **Price (₹)**, **Available** (Yes / No dropdown). Anyone with access (e.g. the cashier) can change a price or availability at any time; customers see it within about a minute. Don't change the Dish ID column.
+
+**Discount box** on the same tab (columns G–H):
+| Cell | What to type |
+|---|---|
+| H2 Discount | `10%` for 10% off, or `200` for ₹200 off. Leave empty = no discount |
+| H3 Minimum order (₹) | e.g. `2000` |
+| H4 Works on date | fills in by itself with today's date when you type in H2 |
+
+The discount works **only on the date in H4** and stops by itself at midnight. Next day, type it again in H2 to switch it on.
+
+**Orders:** one row per accepted order (your old first tab is renamed "Orders" automatically).
+
+The owner can do the same from WhatsApp, and it writes into the same cells:
 | Send | What happens |
 |---|---|
-| `price crab sukka 450` | Crab Sukka is now ₹450 (stays until changed again) |
-| `price crab sukka` | Shows its current price |
+| `price crab sukka 450` | Changes the price (stays until changed again) |
 | `prices` | Lists every dish with its price |
-
-Part of the name is enough; if it matches several dishes the bot asks for the full name. The new price shows to customers at once, is saved in the sheet's **Menu** tab (you can also edit the Price column there by hand), and is sent to the WhatsApp catalog. Needs the latest `apps-script.gs` deployed as a New version.
-
-## Owner: discount on big orders
-**Off by default.** When the owner switches it on, it applies **for that day only** (India time) and switches off by itself at midnight. While it's on, customers see it in the cart (*Discount −₹… · To pay ₹…*) and get a nudge like *Add ₹100 more to get 10% off* when they're close. The UPI amount, the owner's alert and the sheet's Amount column use the discounted price; the Dish column notes the discount.
-
-From the owner's WhatsApp:
-| Send | What happens |
-|---|---|
-| `discount` | Shows the current offer |
-| `discount 10% 2000` | Today only: 10% off on orders of ₹2000 or more |
-| `discount 200 2000` | Today only: ₹200 off on orders of ₹2000 or more |
-| `discount 15%` | Change only the % (keeps the minimum) |
-| `discount off` | No discount |
-
-It's saved (with today's date) in the sheet's **Settings** tab, so a restart during the day keeps it. Needs the latest `apps-script.gs` deployed as a New version.
+| `discount 10% 2000` / `discount 200 2000` | Discount for today only |
+| `discount off` | Stops today's discount |
+| `discount` | Shows today's discount |
 
 ## Owner: sales report
 From the owner's WhatsApp, send **report**. The bot replies with the number of accepted orders and the total amount for **today**, **this week** (from Monday), **this month** and **all time**, counted from the Google Sheet (India time). Tap **🔄 Refresh** for fresh numbers.

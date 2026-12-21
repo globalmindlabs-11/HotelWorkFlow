@@ -230,7 +230,9 @@ async function discountCommand(text) {
     if (pct && val > 90) return { text: "That's more than 90% off, please check the number." + usage };
     Object.assign(DISCOUNT, { type: pct ? "percent" : "flat", value: val, min, day: todayIST() });
   }
-  const res = await sheetCall({ action: "setSetting", key: "discount", value: `${DISCOUNT.type} ${DISCOUNT.value} ${DISCOUNT.min} ${DISCOUNT.day}` });
+  const res = await sheetCall({ action: "setDiscount", on: DISCOUNT.value > 0, min: DISCOUNT.min,
+    value: DISCOUNT.type === "percent" ? `${DISCOUNT.value}%` : String(DISCOUNT.value) });
+  menuLoadedAt = Date.now(); // keep this change, don't re-read the sheet straight away
   const saved = res && res.ok;
   return { text: `✅ *Discount set:* ${discountName() || "off"}` + (discountName() ? "\n⏰ For *today only*. It switches off by itself at midnight." : "") + (saved ? "" : "\n\n⚠️ Not saved to the sheet (update apps-script.gs to the latest version), so it resets if the server restarts.") };
 }
@@ -282,14 +284,20 @@ async function loadMenu(force) {
   const res = await sheetCall({ action: "menu",
     dishes: allDishes().map((d) => ({ id: d.id, name: d.name, category: d.id.split("_")[0], price: d.price })) });
   if (!res || !Array.isArray(res.rows)) return console.error("Menu tab not readable (update apps-script.gs?):", String(res).slice(0, 120));
+  const changed = [];
   for (const r of res.rows) {
     const d = findDish(String(r.id || "")); if (!d) continue;
+    const before = `${d.price}|${d.available}`;
     d.available = !/^(no|n|false|0|not available|sold out)$/i.test(String(r.available).trim());
     if (Number(r.price) > 0) d.price = Number(r.price);
+    if (!force && before !== `${d.price}|${d.available}`) changed.push(d);
   }
-  // Discount saved by the owner, e.g. "percent 10 2000" (type value minimum)
-  const ds = res.settings && res.settings.discount;
-  if (ds) { const [type, value, min, day] = String(ds).split(/\s+/); if (["percent", "flat"].includes(type)) Object.assign(DISCOUNT, { type, value: +value || 0, min: +min || 0, day: day || "" }); }
+  if (changed.length) { console.log("Menu tab changed:", changed.map((d) => `${d.name} ₹${d.price}${d.available ? "" : " (not available)"}`).join(", ")); catalogBatch(changed); }
+  // Discount box on the Menu tab (H2 "10%" or "200", H3 minimum, H4 the date it works on)
+  if (res.discount) {
+    const v = String(res.discount.value || "").trim(), m = v.match(/^(\d+(?:\.\d+)?)\s*(%)?$/);
+    Object.assign(DISCOUNT, m ? { type: m[2] ? "percent" : "flat", value: +m[1], min: +res.discount.min || 0, day: res.discount.date || "" } : { value: 0 });
+  }
 }
 async function setAvailable(d, on) {
   d.available = on;
