@@ -48,8 +48,8 @@ function toCarousel(to, c) {
       header: { type: "image", image: { link: photos[i] } },
       body: { text: (d.available ? `*${d.name}* · ₹${d.price}\n${d.desc}` : `*${d.name}* · ₹${d.price}\n*${NA}*`).slice(0, 160) },
       action: { buttons: [
-        ...(d.available ? [{ type: "quick_reply", quick_reply: { id: `add1:${d.id}`, title: "➕ Add 1" } },
-                           { type: "quick_reply", quick_reply: { id: `order:${d.id}`, title: "🔢 Qty" } }]
+        ...(d.available ? [{ type: "quick_reply", quick_reply: { id: `inc:${d.id}`, title: "➕" } },
+                           { type: "quick_reply", quick_reply: { id: `dec:${d.id}`, title: "➖" } }]
                         : [{ type: "quick_reply", quick_reply: { id: `na:${d.id}`, title: NA } },
                            { type: "quick_reply", quick_reply: { id: c.back, title: "⬅️ Back" } }]),
       ] },
@@ -414,6 +414,8 @@ async function handle(msg, name) {
   // Menu browsing
   if (tapped) return say(from, screen(tapped, cartOf(from)));
   const t = text.toLowerCase();
+  // A typed number right after ➕ / ➖ sets that dish's quantity
+  if (/^\d{1,2}$/.test(t)) { const r = screen(`setq:${t}`, cartOf(from)); if (r) return say(from, r); }
   if (TYPED[t]) return say(from, screen(TYPED[t], cartOf(from)));
   if (GREETINGS.includes(t)) return say(from, screen("main", cartOf(from)));
   // A typed order: "2 prawns ghee roast, 1 neer dosa"

@@ -157,7 +157,7 @@ Customers then see the dish photo in grey with **NOT AVAILABLE** on it, the card
 ---
 
 ## Dish photos
-When a customer opens Veg, Seafood, Chicken or Mutton, the dishes arrive as swipeable photo cards, each with name, price and **➕ Add 1** / **🔢 Qty** buttons (tap Add 1 again on the same card for more; the cards stay tappable). (If WhatsApp ever refuses the cards, the bot falls back to the plain list automatically.) Every dish already has a free stock photo from Unsplash.
+When a customer opens Veg, Seafood, Chicken or Mutton, the dishes arrive as swipeable photo cards, each with name, price and **➕** / **➖** buttons. Each tap updates a "Selected" summary (customers can also type a number to set the dish they last tapped); **🛒 Add to cart** moves the whole selection into the cart. (If WhatsApp ever refuses the cards, the bot falls back to the plain list automatically.) Every dish already has a free stock photo from Unsplash.
 
 To use the restaurant's real photos instead:
 1. Name each photo as listed in `images/README.md`, e.g. `prawns-ghee-roast.jpg` (JPG or PNG, under 5 MB).

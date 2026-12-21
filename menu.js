@@ -147,7 +147,7 @@ function screen(id, cart = {}) {
     const cat = CATEGORIES[kind];
     return {
       // Photo cards (carousel). The server sends these when every dish has a photo, else the list below.
-      cards: { key: kind, title: `${cat.emoji} ${cat.title}`, text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and tap *➕ Add 1* on each dish you want (tap again for more), or *🔢 Qty* to pick a number.` + ORDER_TIP,
+      cards: { key: kind, title: `${cat.emoji} ${cat.title}`, text: `${cat.emoji} *${cat.title}*\nSwipe to see all dishes 👉 and use *➕* / *➖* on each dish to set how many. When you've picked everything, tap *Add to cart*.` + ORDER_TIP,
                dishes: cat.dishes, back: cat.back },
       text: `${cat.emoji} *${cat.title}*\n\nTap *View dishes* and pick one to see details.` + ORDER_TIP,
       list: { button: "View dishes", rows: cat.dishes.map((d) => ({ id: `dish:${d.id}`, title: d.name,
@@ -181,6 +181,30 @@ function screen(id, cart = {}) {
     cart[d.id] = (cart[d.id] || 0) + n;
     return addedScreen(cart, d, n);
   }
+  if (kind === "inc" || kind === "dec") { // ➕ / ➖ on a dish card: changes the selection, not the cart yet
+    const d = findDish(arg); if (!d) return screen("main", cart);
+    if (!d.available) return naScreen(d);
+    const sel = selOf(cart); sel.last = d.id;
+    sel.q[d.id] = Math.max(0, Math.min(50, (sel.q[d.id] || 0) + (kind === "inc" ? 1 : -1)));
+    if (!sel.q[d.id]) delete sel.q[d.id];
+    return selScreen(cart, d);
+  }
+  if (kind === "setq") { // a typed number right after ➕ / ➖ sets that dish's quantity
+    const sel = selOf(cart); const d = sel.last && findDish(sel.last); if (!d) return null;
+    const n = Math.max(0, Math.min(50, parseInt(arg, 10) || 0));
+    if (n) sel.q[d.id] = n; else delete sel.q[d.id];
+    return selScreen(cart, d);
+  }
+  if (kind === "addsel") {
+    const sel = selOf(cart); const added = [];
+    for (const [id, n] of Object.entries(sel.q)) { const d = findDish(id); if (!d || !d.available || n <= 0) continue;
+      cart[id] = (cart[id] || 0) + n; added.push(`${n} × ${d.name}`); }
+    sel.q = {}; sel.last = "";
+    if (!added.length) return cartScreen(cart);
+    return cartScreen(cart, `✅ Added to cart: ${added.join(", ")}`);
+  }
+  if (kind === "clearsel") { const sel = selOf(cart); sel.q = {}; sel.last = "";
+    return { text: "Selection cleared. Use ➕ on the dish cards above to pick again.", buttons: [{ id: "main", title: "🏠 Main menu" }] }; }
   if (kind === "add1") {
     const d = findDish(arg); if (!d) return screen("main", cart);
     if (!d.available) return naScreen(d);
@@ -229,6 +253,23 @@ function dropUnavailable(cart) {
   for (const id of Object.keys(cart)) { const d = findDish(id); if (!d || !d.available) { if (d) gone.push(d.name); delete cart[id]; } }
   return gone;
 }
+// Dishes picked with ➕ / ➖ on the cards, before "Add to cart". Kept on the cart object, hidden from it.
+function selOf(cart) {
+  if (!cart.__sel) Object.defineProperty(cart, "__sel", { value: { q: {}, last: "" }, enumerable: false, writable: true });
+  return cart.__sel;
+}
+function selScreen(cart, d) {
+  const sel = selOf(cart);
+  const items = Object.entries(sel.q).map(([id, n]) => [findDish(id), n]).filter(([x]) => x);
+  const total = items.reduce((s, [x, n]) => s + x.price * n, 0);
+  if (!items.length) return { text: `*${d.name}*: 0\n\nNothing selected yet. Tap *➕* on any dish card above to choose it.`, buttons: [{ id: "cart", title: "🛒 View cart" }] };
+  return {
+    text: `*${d.name}*: *${sel.q[d.id] || 0}*\n\n🧾 *Selected*\n${items.map(([x, n]) => `${n} × ${x.name} · ₹${n * x.price}`).join("\n")}\n*₹${total}*\n\n` +
+      `Use *➕* / *➖* on the cards above, or type a number to set ${d.name}. When you're done, tap *Add to cart*.`,
+    buttons: [{ id: "addsel", title: "🛒 Add to cart" }, { id: "clearsel", title: "🗑️ Clear selection" }],
+  };
+}
+
 // Short reply after adding from a photo card: the cards stay above, so customers keep tapping Add there.
 function addedScreen(cart, d, n) {
   const key = d.id.split("_")[0];
