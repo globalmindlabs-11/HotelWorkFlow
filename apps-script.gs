@@ -11,6 +11,7 @@ function doPost(e) {
   if (d.secret !== SECRET) return ContentService.createTextOutput("forbidden");
   if (d.action === "menu") return json(readMenu(d.dishes || []));
   if (d.action === "setAvailable") return json(setAvailable(d.id, d.available));
+  if (d.action === "report") return json(readOrders());
 
   // Default: an accepted order → one row on the first tab
   const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
@@ -43,5 +44,16 @@ function setAvailable(id, available) {
   if (i < 0) return { ok: false, error: "dish not in Menu tab" };
   sh.getRange(i + 2, 5).setValue(available);
   return { ok: true };
+}
+// For the owner's "report": every accepted order's time and amount.
+function readOrders() {
+  const sheet = SpreadsheetApp.getActiveSpreadsheet().getSheets()[0];
+  if (sheet.getLastRow() < 2) return { ok: true, rows: [] };
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues();
+  return { ok: true, rows: rows.filter((r) => r[0] && String(r[7]) !== "Cancelled").map((r) => {
+    let t = r[1];
+    if (!(t instanceof Date)) { try { t = Utilities.parseDate(String(t), "Asia/Kolkata", "dd-MMM-yyyy HH:mm"); } catch (e) { t = null; } }
+    return { t: t ? t.getTime() : 0, amt: Number(String(r[5]).replace(/[^0-9.]/g, "")) || 0 };
+  }) };
 }
 function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }

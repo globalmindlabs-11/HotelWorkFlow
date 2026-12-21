@@ -217,6 +217,27 @@ async function sheetCall(body) {
     try { return JSON.parse(out); } catch { return out; }
   } catch (e) { console.error("Sheet call failed:", body.action, e.message); return null; }
 }
+// Owner's "report": orders and money for today, this week (from Monday), this month and all time (India time).
+async function salesReport() {
+  const res = await sheetCall({ action: "report" });
+  if (!res || !res.ok) return { text: "⚠️ Couldn't read the orders sheet. If you just updated apps-script.gs, deploy it as a *New version* (Deploy > Manage deployments > Edit)." };
+  const IST = 330 * 60000, now = new Date(Date.now() + IST);
+  const day0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - IST;
+  const week0 = day0 - ((now.getUTCDay() + 6) % 7) * 86400000;
+  const month0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - IST;
+  const sum = (from) => { const r = res.rows.filter((x) => x.t >= from); return [r.length, r.reduce((s, x) => s + x.amt, 0)]; };
+  const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+  const line = (label, [n, amt]) => `${label}: *${n}* order${n === 1 ? "" : "s"} · *${inr(amt)}*`;
+  const monthName = now.toLocaleString("en-IN", { month: "long", timeZone: "UTC" });
+  return {
+    text: `📊 *Sales report* (accepted orders)\n\n` + [
+      line("📅 Today", sum(day0)), line("🗓️ This week (from Mon)", sum(week0)),
+      line(`📆 ${monthName}`, sum(month0)), line("🏁 All time", sum(0))].join("\n") +
+      `\n\nSend *report* any time for fresh numbers.`,
+    buttons: [{ id: "report", title: "🔄 Refresh" }, { id: "stock", title: "🧾 Stock" }],
+  };
+}
+
 async function loadMenu(force) {
   if (!force && Date.now() - menuLoadedAt < 60000) return;
   menuLoadedAt = Date.now();
@@ -238,7 +259,7 @@ async function setAvailable(d, on) {
 
 // Owner's stock screens: categories → dishes with ✅/🚫 → tap to switch.
 const stockHome = () => ({
-  text: "🧾 *Stock control*\nPick a category, then tap a dish to switch it between ✅ Available and 🚫 Not Available.\n\nShortcuts: *off crab sukka*, *on crab sukka*, *on all*.",
+  text: "🧾 *Stock control*\nPick a category, then tap a dish to switch it between ✅ Available and 🚫 Not Available.\n\nShortcuts: *off crab sukka*, *on crab sukka*, *on all*. Send *report* for sales.",
   list: { button: "Categories", rows: Object.entries(CATEGORIES).map(([k, c]) => {
     const off = c.dishes.filter((d) => !d.available).length;
     return { id: `stock:${k}`, title: `${c.emoji} ${c.title}`.slice(0, 24), description: off ? `${off} not available` : "All available" };
@@ -338,6 +359,7 @@ async function handle(msg, name) {
     if (kind === "stock" || kind === "toggle" || tl === "stock" || tl === "menu stock") {
       return ownerCommand(kind === "toggle" || kind === "stock" ? kind : "stock", a, text);
     }
+    if (kind === "report" || ["report", "reports", "sales", "summary"].includes(tl)) return say(owner, await salesReport());
     if (/^(on|off|available|not available)\s+\S/i.test(text) && await ownerCommand("", "", text) !== false) return;
   }
 

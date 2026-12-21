@@ -144,6 +144,11 @@ From the owner's WhatsApp (the `OWNER_NUMBER`), send the bot:
 
 Customers then see the dish photo in grey with **NOT AVAILABLE** on it, the card says 🚫 Not Available, and there is no Order button. A setting stays until the owner changes it (there is no automatic reset each morning). Your own photos in `images/` show Not Available in the card text only, not on the photo.
 
+## Owner: sales report
+From the owner's WhatsApp, send **report**. The bot replies with the number of accepted orders and the total amount for **today**, **this week** (from Monday), **this month** and **all time**, counted from the Google Sheet (India time). Tap **🔄 Refresh** for fresh numbers.
+
+This needs the latest `apps-script.gs` deployed as a **New version** (see Step 2b).
+
 ## After the owner says yes: going live on the restaurant's number
 1. **Permanent token:** business.facebook.com > Settings > System users > Add (Admin) > Assign assets (app + WhatsApp account) > Generate token with `whatsapp_business_messaging` and `whatsapp_business_management`. Replace `WHATSAPP_TOKEN` on Render.
 2. **Add the restaurant number:** API Setup > **Add phone number**. If the number is already on the WhatsApp Business app, choose **connect an existing WhatsApp Business app** (coexistence) so the phone app keeps working. ⚠️ If you're only offered an SMS or call code, stop: that moves the number off the phone app.
