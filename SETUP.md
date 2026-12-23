@@ -147,6 +147,12 @@ The phone number in that last message is `OWNER_NUMBER`. To show a different num
 
 Order numbers are the India date and time of the order, then a 2-digit counter: `ddMMyyyyHHmmss` + `01`. An order at 11:07:10 PM on 21 Dec 2026 is **2112202623071001**; a second order in that same second is **2112202623071002**. The counter starts again at 01 every second. The sheet stores the number as text so Google Sheets doesn't round it.
 
+## Delivery area (5 km)
+
+Delivery is only for map pins within 5 km (straight line) of the restaurant's Google Maps pin (12.8951011, 77.6094234). A pin farther away gets "Sorry, that location is about 8.9 km away" with three buttons: 📍 Other location, 🥡 Takeaway, ❌ Cancel (the dishes go back into the cart). No address or payment step is shown for it. A typed address only corrects the text (flat number, landmark); delivery always goes to the pin. The owner's order alert shows how far away the pin is.
+
+To change it, add on Render: `DELIVERY_KM` (e.g. `7`), or `RESTAURANT_LAT` / `RESTAURANT_LNG` for a different pin.
+
 ## Delivery minimum
 Delivery is only offered when the cart total is ₹500 or more. Below that, the customer is told how much more to add, or can pick Takeaway or Dine-in. Change `MIN_DELIVERY` in `menu.js` to move the limit. In the Google Sheet, the Dish column lists every dish with its quantity, e.g. `2 × Crab Sukka, 1 × Neer Dosa (4 pcs)`, and Amount is the total.
 

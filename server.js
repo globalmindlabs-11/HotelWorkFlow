@@ -14,13 +14,21 @@ const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, p
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
         PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", WABA_ID = "", CATALOG_ID = "", OPEN_TIME, CLOSE_TIME,
-        RESTAURANT_PHONE = "" } = process.env;
+        RESTAURANT_PHONE = "", RESTAURANT_LAT = "12.8951011", RESTAURANT_LNG = "77.6094234", DELIVERY_KM = "5" } = process.env;
 if (OPEN_TIME) HOURS.open = OPEN_TIME;
 if (CLOSE_TIME) HOURS.close = CLOSE_TIME;
 const PORT = process.env.PORT || 3000;
 const GRAPH = "https://graph.facebook.com/v21.0";
 const owner = OWNER_NUMBER.replace(/\D/g, "");
 const callNumber = RESTAURANT_PHONE.replace(/\D/g, "") || owner; // shown when a cancel comes too late
+// Delivery area: the restaurant's Google Maps pin and radius (change with RESTAURANT_LAT / RESTAURANT_LNG / DELIVERY_KM on Render)
+const shop = RESTAURANT_LAT && RESTAURANT_LNG ? { lat: +RESTAURANT_LAT, lng: +RESTAURANT_LNG } : null;
+const maxKm = Number(DELIVERY_KM) || 5;
+function kmFromShop(lat, lng) { // straight-line distance (haversine)
+  const r = (x) => (x * Math.PI) / 180, dLat = r(lat - shop.lat), dLng = r(lng - shop.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(shop.lat)) * Math.cos(r(lat)) * Math.sin(dLng / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
 const UNDO_MS = Number(process.env.UNDO_SECONDS || UNDO_SECS) * 1000;
 
 // Orders live in memory: fine for a demo. A restart clears unfinished orders (accepted ones are in the sheet).
@@ -475,7 +483,7 @@ async function handle(msg, name) {
 
   // Outside opening hours: customers get the "not accepting orders" message.
   // An order that's already under way (paying, sharing the location) can still finish.
-  const finishing = ["paid", "cancel", "undo", "addr_ok", "addr_edit", "contact"].includes(kind)
+  const finishing = ["paid", "cancel", "undo", "relocate", "totake", "farcancel", "addr_ok", "addr_edit", "contact"].includes(kind)
     || awaitingLocation.has(from) || awaitingAddress.has(from) || /^(paid|i paid|i have paid|payment done|done)$/i.test(text);
   if (from !== owner && !isOpen() && !finishing) return say(from, closedScreen());
 
@@ -513,11 +521,31 @@ async function handle(msg, name) {
   if (locId && msg.type === "location") {
     const o = orders.get(locId); awaitingLocation.delete(from);
     const l = msg.location;
+    if (shop) {
+      const km = kmFromShop(+l.latitude, +l.longitude); o.km = Math.round(km * 10) / 10;
+      if (km > maxKm) return say(from, orderMsg.tooFar(o, km, maxKm)); // no address or payment step
+    }
     o.location = mapsLink(l.latitude, l.longitude);
     o.address = [l.name, l.address].filter(Boolean).join(", ") || await reverseGeocode(l.latitude, l.longitude) || "";
     return say(from, orderMsg.confirmAddress(o));
   }
   if (locId && !tapped && !GREETINGS.includes(text.toLowerCase())) return say(from, orderMsg.location(orders.get(locId)));
+
+  // Pin outside the delivery area: another location, switch to Takeaway, or cancel (cart comes back)
+  if (["relocate", "totake", "farcancel"].includes(kind)) {
+    const o = orders.get(a);
+    if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
+    if (kind === "relocate") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
+    awaitingLocation.delete(from);
+    if (kind === "totake") { o.mode = "Takeaway"; o.location = ""; o.address = ""; return askPayment(from, o); }
+    o.status = "cancelled"; Object.assign(cartOf(from), o.items || {});
+    return say(from, cartScreen(cartOf(from), `Order #${o.id} cancelled.`));
+  }
+  // Typed "location" while correcting the address: share a new pin instead
+  if (awaitingAddress.has(from) && /^(location|send location|pin)$/i.test(text)) {
+    const o = orders.get(awaitingAddress.get(from)); awaitingAddress.delete(from);
+    if (o && o.status === "awaiting_payment") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
+  }
 
   // Confirm or update the address
   if (kind === "addr_ok" || kind === "addr_edit") {
