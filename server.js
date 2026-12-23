@@ -176,11 +176,16 @@ function toWhatsApp(to, s) {
   return { ...base, type: "text", text: { body: s.text } };
 }
 async function send(payload) {
-  const res = await fetch(`${GRAPH}/${PHONE_NUMBER_ID}/messages`, {
-    method: "POST",
-    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
-    body: JSON.stringify(payload),
-  });
+  const t0 = Date.now();
+  let res;
+  try {
+    res = await fetch(`${GRAPH}/${PHONE_NUMBER_ID}/messages`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+      body: JSON.stringify(payload), signal: AbortSignal.timeout(15000),
+    });
+  } catch (e) { console.error(`[time] OUT to ${payload.to} FAILED after ${Date.now() - t0} ms:`, e.message); return false; }
+  console.log(`[time] OUT to ${payload.to} ${payload.interactive?.type || payload.type} ${res.ok ? "ok" : "FAILED " + res.status} in ${Date.now() - t0} ms`);
   if (!res.ok) console.error("Send failed:", payload.to, res.status, await res.text());
   return res.ok;
 }
@@ -763,7 +768,11 @@ http.createServer((req, res) => {
             const v = change.value || {};
             for (const msg of v.messages || []) {
               const name = (v.contacts || []).find((c) => c.wa_id === msg.from)?.profile?.name;
+              // Timing log: how long WhatsApp took to deliver this message to us, and how long the reply took
+              const lag = msg.timestamp ? Date.now() - Number(msg.timestamp) * 1000 : NaN, t0 = Date.now();
+              console.log(`[time] IN from ${msg.from} ${msg.type}${msg.type === "text" ? ' "' + msg.text.body.slice(0, 20) + '"' : ""}: sent by the customer ${isNaN(lag) ? "?" : Math.round(lag / 1000)} s ago, bot up ${Math.round(process.uptime())} s`);
               await handle(msg, name);
+              console.log(`[time] DONE ${msg.from} in ${Date.now() - t0} ms`);
             }
           }
       } catch (e) { console.error(e); }
@@ -785,12 +794,15 @@ http.createServer((req, res) => {
   if (url.pathname === "/health") { res.writeHead(200); return res.end("ok " + version); }
   res.writeHead(200); res.end("Coastal Vaibhava bot is running" + (version ? ` (version ${version})` : ""));
 }).listen(PORT, () => {
-  console.log(`Listening on ${PORT}`);
-  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); ensureReportTemplate(); setProfilePhoto(); });
+  console.log(`Listening on ${PORT} (started ${Math.round(process.uptime())} s after launch)`);
+  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); setProfilePhoto(); ensureReportTemplate(); });
   setInterval(() => dailyReportTick().catch((e) => console.error("Daily report:", e.message)), 5 * 60000);
   // Render's free plan puts the bot to sleep after 15 idle minutes, and waking it makes the first "Hi" slow.
   // Pinging our own public address every 10 minutes keeps it awake (set KEEP_AWAKE=off to stop this).
+  if (!PUBLIC_URL) console.error("PUBLIC_URL not set: the keep-awake ping is off, so Render may put the bot to sleep.");
   if (PUBLIC_URL && process.env.KEEP_AWAKE !== "off")
-    setInterval(() => fetch(`${PUBLIC_URL}/health`, { signal: AbortSignal.timeout(10000) }).catch(() => {}), 10 * 60000);
+    setInterval(() => fetch(`${PUBLIC_URL}/health`, { signal: AbortSignal.timeout(10000) })
+      .then((r) => { if (!r.ok) console.error("Keep-awake ping got", r.status); })
+      .catch((e) => console.error("Keep-awake ping failed:", e.message)), 10 * 60000);
 });
 if (process.env.NODE_ENV === "test") global.__bot = { dailyReportTick, sendMissedReports }; // used by the local tests only
