@@ -135,9 +135,10 @@ function screen(id, cart = {}) {
     const tail = (n ? `\n\n🛒 Your cart: ${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)} (type *cart* to see it)` : "") +
       "\n\n📞 To call us or book a table, type *contact*.";
     return {
-      // The server sends two WhatsApp catalog lists: 🥬 Veg menu, then 🍗 Non-veg menu (one cart for both)
+      // The server sends WhatsApp's "View catalog": every dish, veg and non-veg, one cart
       fullMenu: true,
-      text: head + "🥬 Veg menu is below, then the 🍗 Non-veg menu. Tap *View items*, add dishes with *+* and *−*, then open your cart and tap *Send*." + tail,
+      text: head + "Tap *View catalog* for the full menu, veg and non-veg together. Add any dishes with *+* and *−*, then open your cart and tap *Send*." +
+        "\n\n🥬 Vegetarian? Type *veg* to see only the veg dishes." + tail,
       // Without the catalog: one list with every section
       textNoCatalog: head + "Tap *View menu* and pick a section." + tail,
       list: { button: "View menu", section: "Menu", rows: Object.entries(CATEGORIES).map(([k, c]) => ({ id: k,

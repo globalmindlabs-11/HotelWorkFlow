@@ -182,16 +182,14 @@ async function say(to, s) {
     console.error("Catalog list refused: using photo cards for 5 minutes, then trying the catalog again.");
   }
   if (s.fullMenu) {
-    // "Hi": two catalog lists with + / −, one cart. Veg first, so vegetarians only open that one.
+    // "Hi": WhatsApp's "View catalog" with every dish, veg and non-veg, in one cart.
     if (CATALOG_ID && Date.now() > catalogOffUntil) {
-      const C = CATEGORIES;
-      if (await send(toProductList(to, { title: "🥬 Veg menu", body: s.text, dishes: C.veg.dishes }))) {
-        return send(toProductList(to, { title: "🍗 Non-veg menu",
-          body: "Seafood, chicken and mutton. Tap *View items*; dishes go into the same cart as the veg ones.",
-          sections: ["seafood", "chicken", "mutton"].map((k) => ({ title: C[k].title, dishes: C[k].dishes })) }));
-      }
+      const thumb = allDishes().find((d) => d.available) || allDishes()[0];
+      if (await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+        type: "catalog_message", body: { text: s.text.slice(0, 1024) },
+        action: { name: "catalog_message", parameters: { thumbnail_product_retailer_id: thumb.id } } } })) return true;
       catalogOffUntil = Date.now() + 5 * 60000;
-      console.error("Catalog list refused: using the category list for 5 minutes, then trying the catalog again.");
+      console.error("Catalog message refused: using the category list for 5 minutes, then trying the catalog again.");
     }
     return send(toWhatsApp(to, { text: s.textNoCatalog, list: s.list }));
   }
