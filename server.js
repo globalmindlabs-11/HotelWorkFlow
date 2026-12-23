@@ -158,7 +158,7 @@ function toWhatsApp(to, s) {
     action: { buttons: s.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
   if (s.list) return { ...base, type: "interactive", interactive: {
     type: "list", body: { text: s.text },
-    action: { button: s.list.button, sections: [{ title: "Dishes", rows: s.list.rows }] } } };
+    action: { button: s.list.button, sections: [{ title: s.list.section || "Dishes", rows: s.list.rows }] } } };
   if (s.buttons) return { ...base, type: "interactive", interactive: {
     type: "button", body: { text: s.text },
     action: { buttons: s.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
@@ -180,7 +180,18 @@ async function say(to, s) {
     catalogOffUntil = Date.now() + 5 * 60000; // e.g. dishes still under Meta's review: photo cards for 5 minutes, then try again
     console.error("Catalog list refused: using photo cards for 5 minutes, then trying the catalog again.");
   }
-  if (s.menuLink) { const ok = await send(toWhatsApp(to, s)); return ok; }
+  if (s.fullMenu) {
+    if (CATALOG_ID && Date.now() > catalogOffUntil) {
+      const thumb = allDishes().find((d) => d.available) || allDishes()[0];
+      const ok = await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+        type: "catalog_message", body: { text: s.text.slice(0, 1024) },
+        action: { name: "catalog_message", parameters: { thumbnail_product_retailer_id: thumb.id } } } });
+      if (ok) return send(toWhatsApp(to, s.after));
+      catalogOffUntil = Date.now() + 5 * 60000;
+      console.error("Catalog message refused: using the category list for 5 minutes, then trying the catalog again.");
+    }
+    return send(toWhatsApp(to, { text: s.text.replace(/Tap \*View catalog\*[^]*?\*Send\*\./, "Tap *View menu* and pick a section."), list: s.list }));
+  }
   const form = s.cards && toFlow(to, s.cards);
   if (form) {
     if (await send(form)) return true;

@@ -18,7 +18,7 @@ const CATEGORIES = {
     ],
   },
   seafood: {
-    title: "Seafood", emoji: "🐟", back: "nonveg",
+    title: "Seafood", emoji: "🐟", back: "main",
     dishes: [
       ["Prawns Ghee Roast", 380, "Signature Mangalorean ghee roast with prawns"],
       ["Anjal Tawa Fry", 450, "Seer fish slice, masala-marinated, tawa fried"],
@@ -33,7 +33,7 @@ const CATEGORIES = {
     ],
   },
   chicken: {
-    title: "Chicken", emoji: "🍗", back: "nonveg",
+    title: "Chicken", emoji: "🍗", back: "main",
     dishes: [
       ["Chicken Ghee Roast", 300, "Kundapur-style ghee roast, rich and spicy"],
       ["Chicken Sukka", 260, "Dry chicken with roasted coconut masala"],
@@ -46,7 +46,7 @@ const CATEGORIES = {
     ],
   },
   mutton: {
-    title: "Mutton", emoji: "🐐", back: "nonveg",
+    title: "Mutton", emoji: "🐐", back: "main",
     dishes: [
       ["Mutton Ghee Roast", 420, "Slow-cooked mutton in ghee roast masala"],
       ["Mutton Sukka", 380, "Dry mutton with coconut and spices"],
@@ -132,11 +132,17 @@ function screen(id, cart = {}) {
   if (kind === "main" || !kind) {
     const n = cartCount(cart);
     return {
-      text: `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\nWhat would you like to have today?` +
+      text: `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\nTap *View catalog* to see the full menu, veg and non-veg. Add dishes with *+* and *−*, then open your cart and tap *Send*.` +
         (n ? `\n\n🛒 Your cart: ${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)}` : ""),
-      menuLink: true, // the server follows this with the "Open menu" link to the order page
-      buttons: [{ id: "veg", title: "🥬 Veg" }, { id: "nonveg", title: "🍗 Non-Veg" },
-        n ? { id: "cart", title: "🛒 View cart" } : { id: "contact", title: "📞 Contact / Table" }],
+      fullMenu: true, // the server sends WhatsApp's "View catalog" (every dish), then the buttons below
+      after: { text: "🥬 Vegetarian? Tap *Veg only* to see just the veg dishes.",
+        buttons: [{ id: "veg", title: "🥬 Veg only" },
+          n ? { id: "cart", title: "🛒 View cart" } : { id: "contact", title: "📞 Contact / Table" }] },
+      // Without the catalog: one list with every category
+      list: { button: "View menu", section: "Menu", rows: Object.entries(CATEGORIES).map(([k, c]) => ({ id: k,
+        title: `${c.emoji} ${c.title}`.slice(0, 24), description: c.dishes.slice(0, 3).map((d) => d.name).join(", ").slice(0, 72) }))
+        .concat(n ? [{ id: "cart", title: "🛒 View cart", description: `${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)}` }] : [])
+        .concat([{ id: "contact", title: "📞 Contact / Table", description: "Call us or book a table" }]) },
     };
   }
   if (kind === "nonveg") return {
