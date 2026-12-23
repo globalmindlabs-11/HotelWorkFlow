@@ -79,7 +79,8 @@ async function graph(method, pathq, body) {
   return { ok: res.ok, out };
 }
 async function setupFlows() {
-  if (!WABA_ID) { console.log("WABA_ID not set: categories use photo cards + 'How many?' instead of the quantity form."); return; }
+  // Quantity forms need Meta business verification, so they are only tried with FORMS=on (WABA_ID alone is used for the report template)
+  if (!WABA_ID || process.env.FORMS !== "on") { console.log("Quantity forms off (set WABA_ID and FORMS=on after business verification)."); return; }
   try {
     const list = await graph("GET", `${WABA_ID}/flows?fields=id,name,status&limit=200`);
     if (!list.ok) console.error("Could not list WhatsApp Flows (will try to create them anyway):", JSON.stringify(list.out).slice(0, 300));
@@ -358,7 +359,21 @@ async function sendAdminReport(to, period) {
 // Daily report to the admin, 15 minutes after closing time. Sent once per day: the sheet remembers it across restarts.
 // WhatsApp only delivers ordinary messages within 24 hours of the admin's last message, so if it can't be delivered,
 // a short approved template goes out instead (if Meta approved it), and the full report follows the admin's next message.
-let pendingAdminReport = null;
+// Daily reports that were due but not delivered (last 2 days), sent when the admin writes to the bot
+async function sendMissedReports(now = Date.now()) {
+  if (!SHEET_WEBHOOK_URL) return;
+  const openM = toMinutes(HOURS.open), closeRaw = toMinutes(HOURS.close), closeM = closeRaw <= openM ? closeRaw + 1440 : closeRaw;
+  for (const back of [2, 1, 0]) {
+    const day = istDayStart(now) - back * 86400000, due = day + (closeM + 15) * 60000;
+    if (now < due) continue;
+    const date = new Date(day + IST_MS).toISOString().slice(0, 10);
+    const tried = await sheetCall({ action: "getflag", key: "daily:" + date });
+    if (!tried || !tried.ok || !tried.was) continue;
+    const done = await sheetCall({ action: "flag", key: "delivered:" + date });
+    if (!done || !done.ok || done.was) continue;
+    await sendAdminReport(admin, { from: day + openM * 60000, to: due, label: `${fmtIST(day)} (daily)` });
+  }
+}
 const REPORT_TEMPLATE = "daily_sales_report";
 async function ensureReportTemplate() {
   if (!admin || !WABA_ID) return;
@@ -380,8 +395,8 @@ async function dailyReportTick(now = Date.now()) {
     if (!f || !f.ok || f.was) continue; // already sent (or the sheet can't remember it yet)
     const period = { from: day + openM * 60000, to: due, label: `${fmtIST(day)} (daily)` };
     const r = await sendAdminReport(admin, period);
-    if (r) continue;
-    pendingAdminReport = period; // delivered as soon as the admin writes to the bot
+    if (r) { await sheetCall({ action: "flag", key: "delivered:" + key.slice(6) }); continue; }
+    // Not delivered: it goes out the next time the admin writes (remembered in the sheet, so a restart doesn't lose it)
     const sum = await adminReport(period);
     if (sum) await send({ messaging_product: "whatsapp", to: admin, type: "template", template: { name: REPORT_TEMPLATE, language: { code: "en" },
       components: [{ type: "body", parameters: [{ type: "text", text: fmtIST(day) }, { type: "text", text: String(sum.count) }, { type: "text", text: sum.total }] }] } });
@@ -603,7 +618,7 @@ async function handle(msg, name) {
 
   // Admin: reports with customer details (only this number gets them)
   if (admin && from === admin) {
-    if (pendingAdminReport) { const p = pendingAdminReport; pendingAdminReport = null; await sendAdminReport(admin, p); }
+    await sendMissedReports().catch((e) => console.error("Missed reports:", e.message));
     const m = text.toLowerCase().trim().match(/^(report|reports|sales|summary)\b\s*(.*)$/);
     if (m || kind === "report") return sendAdminReport(admin, reportPeriod(m ? m[2] : ""));
   }
@@ -911,4 +926,4 @@ http.createServer((req, res) => {
   if (PUBLIC_URL && process.env.KEEP_AWAKE !== "off")
     setInterval(() => fetch(`${PUBLIC_URL}/health`, { signal: AbortSignal.timeout(10000) }).catch(() => {}), 10 * 60000);
 });
-if (process.env.NODE_ENV === "test") global.__bot = { dailyReportTick }; // used by the local tests only
+if (process.env.NODE_ENV === "test") global.__bot = { dailyReportTick, sendMissedReports }; // used by the local tests only

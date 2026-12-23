@@ -22,6 +22,7 @@ function doPost(e) {
   if (d.action === "setDiscount") return json(setDiscount(d.value, d.min, d.on));
   if (d.action === "report") return json(readOrders());
   if (d.action === "flag") return json(flag(d.key)); // daily report: sent once, even if the bot restarts
+  if (d.action === "getflag") return json({ ok: true, was: PropertiesService.getScriptProperties().getProperty("flag:" + d.key) === "1" });
 
   // Default: an accepted order → one row on the Orders tab
   const sheet = ordersSheet();
