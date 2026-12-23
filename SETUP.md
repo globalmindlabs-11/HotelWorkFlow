@@ -221,6 +221,21 @@ The owner can do the same from WhatsApp, and it writes into the same cells:
 | `discount off` | Stops today's discount |
 | `discount` | Shows today's discount |
 
+## Admin reports (ADMIN_NUMBER)
+
+A second number, separate from the owner, that gets sales reports with customer details. It never gets Accept / Reject alerts. Without `ADMIN_NUMBER` nothing changes.
+
+- The admin types **report** (today), **report yesterday**, **report week** or **report month**. The reply has the number of paid orders, the total and average, then every order: order number, time, customer name and phone, dishes, amount, Dine-in / Takeaway / Delivery and the delivery address with map link. Cancelled and TEST orders are listed separately and not counted. Long reports come in several messages.
+- **Daily report:** 15 minutes after closing time (12:15 AM with the current hours) the admin gets that day's report by itself. It is sent once a day, even if the bot restarts (the sheet remembers it).
+- WhatsApp delivers ordinary messages only within 24 hours of the admin's last message to the bot. If the daily report can't be delivered, a short approved message ("Daily sales report for 23 Dec: 12 paid orders, total ₹8,450. Reply report…") goes out instead, and the full report follows as soon as the admin sends anything. The bot creates that message template itself (`daily_sales_report`) and Meta usually approves it within minutes to a few hours; see WhatsApp Manager → Message templates. Each such template message costs a small Meta fee.
+- Customer details go only to `ADMIN_NUMBER` (and the owner's own `report` stays a summary). Anyone else typing *report* gets nothing.
+
+Set it up:
+1. Render → your service → **Environment** → **Add Environment Variable**: `ADMIN_NUMBER` = the number with country code, digits only (e.g. `919876543210`) → **Save, rebuild and deploy**.
+2. While you use Meta's test number: developers.facebook.com → your app → **WhatsApp** → **API Setup** → under **To**, **Manage phone number list** → add the admin number → enter the code WhatsApp sends to it.
+3. Paste the new `apps-script.gs` into the sheet (Extensions → Apps Script). **Keep your own SECRET word** on the `const SECRET = ...` line (the one that matches `SHEET_SECRET` on Render). Save → **Deploy** → **Manage deployments** → ✏️ → Version: **New version** → **Deploy**.
+4. From the admin phone, send **hi** to the bot once (this opens the 24-hour window), then **report**.
+
 ## Owner: sales report
 From the owner's WhatsApp, send **report**. The bot replies with the number of accepted orders and the total amount for **today**, **this week** (from Monday), **this month** and **all time**, counted from the Google Sheet (India time). Tap **🔄 Refresh** for fresh numbers.
 

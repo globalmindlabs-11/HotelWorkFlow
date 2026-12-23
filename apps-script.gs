@@ -21,6 +21,7 @@ function doPost(e) {
   if (d.action === "setPrice") return json(setCell(d.id, 4, Number(d.price)));
   if (d.action === "setDiscount") return json(setDiscount(d.value, d.min, d.on));
   if (d.action === "report") return json(readOrders());
+  if (d.action === "flag") return json(flag(d.key)); // daily report: sent once, even if the bot restarts
 
   // Default: an accepted order → one row on the Orders tab
   const sheet = ordersSheet();
@@ -107,11 +108,21 @@ function onEdit(e) {
 function readOrders() {
   const sheet = ordersSheet();
   if (sheet.getLastRow() < 2) return { ok: true, rows: [] };
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues();
-  return { ok: true, rows: rows.filter((r) => r[0] && !["Cancelled", "TEST"].includes(String(r[7]))).map((r) => {
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 9).getValues();
+  return { ok: true, rows: rows.filter((r) => r[0]).map((r) => {
     let t = r[1];
     if (!(t instanceof Date)) { try { t = Utilities.parseDate(String(t), TZ, "dd-MMM-yyyy HH:mm"); } catch (err) { t = null; } }
-    return { t: t ? t.getTime() : 0, amt: Number(String(r[5]).replace(/[^0-9.]/g, "")) || 0 };
+    return { t: t ? t.getTime() : 0, amt: Number(String(r[5]).replace(/[^0-9.]/g, "")) || 0, status: String(r[7]),
+             id: String(r[0]), name: String(r[2]), phone: String(r[3]), dish: String(r[4]), mode: String(r[6]), addr: String(r[8]) };
   }) };
+}
+// Returns whether the key was already set, and sets it (one at a time, so two calls can't both get "false")
+function flag(key) {
+  const lock = LockService.getScriptLock(); lock.waitLock(10000);
+  try {
+    const p = PropertiesService.getScriptProperties(), was = p.getProperty("flag:" + key) === "1";
+    if (!was) p.setProperty("flag:" + key, "1");
+    return { ok: true, was: was };
+  } finally { lock.releaseLock(); }
 }
 function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }

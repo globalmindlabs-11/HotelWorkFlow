@@ -15,12 +15,13 @@ const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
         PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", WABA_ID = "", CATALOG_ID = "", OPEN_TIME, CLOSE_TIME,
         RAZORPAY_KEY_ID = "", RAZORPAY_KEY_SECRET = "", RAZORPAY_WEBHOOK_SECRET = "",
-        RESTAURANT_PHONE = "", RESTAURANT_LAT = "12.8951011", RESTAURANT_LNG = "77.6094234", DELIVERY_KM = "5" } = process.env;
+        ADMIN_NUMBER = "", RESTAURANT_PHONE = "", RESTAURANT_LAT = "12.8951011", RESTAURANT_LNG = "77.6094234", DELIVERY_KM = "5" } = process.env;
 if (OPEN_TIME) HOURS.open = OPEN_TIME;
 if (CLOSE_TIME) HOURS.close = CLOSE_TIME;
 const PORT = process.env.PORT || 3000;
 const GRAPH = "https://graph.facebook.com/v21.0";
 const owner = OWNER_NUMBER.replace(/\D/g, "");
+const admin = ADMIN_NUMBER.replace(/\D/g, ""); // gets sales reports with customer details (no Accept / Reject)
 const callNumber = RESTAURANT_PHONE.replace(/\D/g, "") || owner; // shown when a cancel comes too late
 // Delivery area: the restaurant's Google Maps pin and radius (change with RESTAURANT_LAT / RESTAURANT_LNG / DELIVERY_KM on Render)
 const shop = RESTAURANT_LAT && RESTAURANT_LNG ? { lat: +RESTAURANT_LAT, lng: +RESTAURANT_LNG } : null;
@@ -299,7 +300,8 @@ async function salesReport() {
   const day0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - IST;
   const week0 = day0 - ((now.getUTCDay() + 6) % 7) * 86400000;
   const month0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - IST;
-  const sum = (from) => { const r = res.rows.filter((x) => x.t >= from); return [r.length, r.reduce((s, x) => s + x.amt, 0)]; };
+  const paidRows = res.rows.filter((x) => !x.status || x.status === "Paid");
+  const sum = (from) => { const r = paidRows.filter((x) => x.t >= from); return [r.length, r.reduce((s, x) => s + x.amt, 0)]; };
   const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
   const line = (label, [n, amt]) => `${label}: *${n}* order${n === 1 ? "" : "s"} · *${inr(amt)}*`;
   const monthName = now.toLocaleString("en-IN", { month: "long", timeZone: "UTC" });
@@ -310,6 +312,80 @@ async function salesReport() {
       `\n\nSend *report* any time for fresh numbers.`,
     buttons: [{ id: "report", title: "🔄 Refresh" }, { id: "stock", title: "🧾 Stock" }],
   };
+}
+
+// ---------- Admin report (ADMIN_NUMBER): totals plus every order with the customer's details ----------
+const IST_MS = 330 * 60000;
+const toMinutes = (hm) => { const [h, m] = String(hm).split(":").map(Number); return h * 60 + (m || 0); };
+const istDayStart = (ms) => { const d = new Date(ms + IST_MS); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - IST_MS; };
+const fmtIST = (ms, withTime) => new Date(ms + IST_MS).toLocaleString("en-IN", { day: "numeric", month: "short", year: withTime ? undefined : "numeric",
+  ...(withTime ? { hour: "numeric", minute: "2-digit", hour12: true } : {}), timeZone: "UTC" });
+function reportPeriod(word, now = Date.now()) {
+  const day0 = istDayStart(now), d = new Date(now + IST_MS);
+  if (/yest/.test(word)) return { from: day0 - 86400000, to: day0, label: `Yesterday (${fmtIST(day0 - 86400000)})` };
+  if (/week/.test(word)) return { from: day0 - ((d.getUTCDay() + 6) % 7) * 86400000, to: now + 1, label: "This week (from Monday)" };
+  if (/month/.test(word)) return { from: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - IST_MS, to: now + 1,
+    label: d.toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }) };
+  return { from: day0, to: now + 1, label: `Today (${fmtIST(day0)})` };
+}
+// Returns a list of message texts (each under WhatsApp's 4,096-character limit), or null if the sheet can't be read
+async function adminReport(period) {
+  const res = await sheetCall({ action: "report" });
+  if (!res || !res.ok) return null;
+  const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+  const rows = res.rows.filter((x) => x.t >= period.from && x.t < period.to).sort((a, b) => a.t - b.t);
+  const paid = rows.filter((x) => !x.status || x.status === "Paid"), other = rows.filter((x) => x.status && x.status !== "Paid");
+  const total = paid.reduce((t, x) => t + x.amt, 0);
+  const head = `📊 *Sales report: ${period.label}*\n\n✅ Orders: *${paid.length}*\n💰 Total paid: *${inr(total)}*` +
+    (paid.length ? `\n📈 Average: ${inr(total / paid.length)}` : "") +
+    (other.length ? `\n➖ Not counted: ${other.length} (${[...new Set(other.map((x) => x.status))].join(", ")})` : "") +
+    (paid.length ? "\n\n🧾 *Orders and customers*" : "\n\nNo paid orders in this period.");
+  const blocks = paid.map((x, i) => `*${i + 1}. #${x.id.replace(/^'/, "")}* · ${fmtIST(x.t, true)}\n👤 ${x.name || "Customer"} · ${x.phone.replace(/^'/, "")}\n🍽️ ${x.dish}\n💰 ${inr(x.amt)} · ${x.mode}` +
+    (x.addr ? `\n📍 ${x.addr.replace(/\n/g, " · ")}` : ""));
+  if (other.length) blocks.push("➖ *Not counted*\n" + other.map((x) => `#${x.id.replace(/^'/, "")} · ${x.status} · ${inr(x.amt)} · ${x.name || ""} ${x.phone.replace(/^'/, "")}`).join("\n"));
+  const msgs = [head];
+  for (const b of blocks) { const last = msgs.length - 1;
+    if ((msgs[last] + "\n\n" + b).length > 3800) msgs.push(b.slice(0, 3800)); else msgs[last] += "\n\n" + b; }
+  msgs[msgs.length - 1] += "\n\nType *report*, *report yesterday*, *report week* or *report month*.";
+  return { msgs, count: paid.length, total: inr(total) };
+}
+async function sendAdminReport(to, period) {
+  const r = await adminReport(period);
+  if (!r) return say(to, { text: "⚠️ Couldn't read the orders sheet. If you just updated apps-script.gs, deploy it as a *New version*." });
+  let ok = true; for (const m of r.msgs) ok = (await send({ messaging_product: "whatsapp", to, type: "text", text: { body: m } })) && ok;
+  return ok ? r : null;
+}
+// Daily report to the admin, 15 minutes after closing time. Sent once per day: the sheet remembers it across restarts.
+// WhatsApp only delivers ordinary messages within 24 hours of the admin's last message, so if it can't be delivered,
+// a short approved template goes out instead (if Meta approved it), and the full report follows the admin's next message.
+let pendingAdminReport = null;
+const REPORT_TEMPLATE = "daily_sales_report";
+async function ensureReportTemplate() {
+  if (!admin || !WABA_ID) return;
+  const have = await graph("GET", `${WABA_ID}/message_templates?name=${REPORT_TEMPLATE}`).catch(() => null);
+  if (have && have.ok && (have.out.data || []).length) return;
+  const r = await graph("POST", `${WABA_ID}/message_templates`, { name: REPORT_TEMPLATE, language: "en", category: "UTILITY",
+    components: [{ type: "BODY", text: "Daily sales report for {{1}}: {{2}} paid orders, total {{3}}. Reply report to see each order with the customer details.",
+      example: { body_text: [["23 Dec 2026", "12", "₹8,450"]] } }] }).catch(() => null);
+  console.log(r && r.ok ? "Daily report template sent to Meta for approval." : "Could not create the daily report template:", r && !r.ok ? JSON.stringify(r.out).slice(0, 200) : "");
+}
+async function dailyReportTick(now = Date.now()) {
+  if (!admin || !SHEET_WEBHOOK_URL) return;
+  const openM = toMinutes(HOURS.open), closeRaw = toMinutes(HOURS.close), closeM = closeRaw <= openM ? closeRaw + 1440 : closeRaw;
+  for (const back of [1, 0]) {
+    const day = istDayStart(now) - back * 86400000, due = day + (closeM + 15) * 60000;
+    if (now < due || now - due > 12 * 3600000) continue; // only a report that fell due in the last 12 hours
+    const key = "daily:" + new Date(day + IST_MS).toISOString().slice(0, 10);
+    const f = await sheetCall({ action: "flag", key });
+    if (!f || !f.ok || f.was) continue; // already sent (or the sheet can't remember it yet)
+    const period = { from: day + openM * 60000, to: due, label: `${fmtIST(day)} (daily)` };
+    const r = await sendAdminReport(admin, period);
+    if (r) continue;
+    pendingAdminReport = period; // delivered as soon as the admin writes to the bot
+    const sum = await adminReport(period);
+    if (sum) await send({ messaging_product: "whatsapp", to: admin, type: "template", template: { name: REPORT_TEMPLATE, language: { code: "en" },
+      components: [{ type: "body", parameters: [{ type: "text", text: fmtIST(day) }, { type: "text", text: String(sum.count) }, { type: "text", text: sum.total }] }] } });
+  }
 }
 
 async function loadMenu(force) {
@@ -525,6 +601,12 @@ async function handle(msg, name) {
   const text = msg.type === "text" ? msg.text.body.trim() : "";
   const [kind, a, b] = (tapped || "").split(":");
 
+  // Admin: reports with customer details (only this number gets them)
+  if (admin && from === admin) {
+    if (pendingAdminReport) { const p = pendingAdminReport; pendingAdminReport = null; await sendAdminReport(admin, p); }
+    const m = text.toLowerCase().trim().match(/^(report|reports|sales|summary)\b\s*(.*)$/);
+    if (m || kind === "report") return sendAdminReport(admin, reportPeriod(m ? m[2] : ""));
+  }
   // Owner taps Accept / Reject
   if (owner && from === owner && (kind === "accept" || kind === "reject")) {
     const o = orders.get(a);
@@ -822,9 +904,11 @@ http.createServer((req, res) => {
   res.writeHead(200); res.end("Coastal Vaibhava bot is running");
 }).listen(PORT, () => {
   console.log(`Listening on ${PORT}`);
-  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); findBotNumber(); });
+  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); findBotNumber(); ensureReportTemplate(); });
+  setInterval(() => dailyReportTick().catch((e) => console.error("Daily report:", e.message)), 5 * 60000);
   // Render's free plan puts the bot to sleep after 15 idle minutes, and waking it makes the first "Hi" slow.
   // Pinging our own public address every 10 minutes keeps it awake (set KEEP_AWAKE=off to stop this).
   if (PUBLIC_URL && process.env.KEEP_AWAKE !== "off")
     setInterval(() => fetch(`${PUBLIC_URL}/health`, { signal: AbortSignal.timeout(10000) }).catch(() => {}), 10 * 60000);
 });
+if (process.env.NODE_ENV === "test") global.__bot = { dailyReportTick }; // used by the local tests only
