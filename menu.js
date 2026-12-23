@@ -137,7 +137,7 @@ function screen(id, cart = {}) {
     return {
       // The server sends WhatsApp's "View catalog": every dish, veg and non-veg, one cart
       fullMenu: true,
-      text: head + "Tap *View catalog* for the full menu, veg and non-veg together. Add any dishes with *+* and *−*, then open your cart and tap *Send*." +
+      text: head + "Tap *View catalog* for the full menu, veg and non-veg together. Add any dishes with *+* and *−*, then open your cart 🛒 and tap *Send to business* (that sends your cart to us)." +
         "\n\n🔍 Looking for something? Type its name, e.g. *crab* or *biryani*.\n🥬 Vegetarian? Type *veg* to see only the veg dishes." + tail,
       // Without the catalog: one list with every section
       textNoCatalog: head + "Tap *View menu* and pick a section." + tail,
@@ -510,11 +510,11 @@ const orderMsg = {
     `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nTap *Pay ₹${o.price} via UPI* below to pay in GPay, PhonePe or Paytm.\n\nPaying by hand to UPI ID *${upiId}* (${payee})? Type *paid* here after paying.`,
   afterPay: (o) => ({
     text: `Done paying ₹${o.price} for order #${o.id}? Tap *✅ I've paid* and the restaurant will check it.`,
-    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
+    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }],
   }),
   pay: (o, upiId, payee) => ({
     text: `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nPay from any UPI app (GPay, PhonePe, Paytm) to:\nUPI ID: *${upiId}*\nName: ${payee}\n\nAfter paying, tap *✅ I've paid*.`,
-    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
+    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }],
   }),
   payOnline: (o) =>
     `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nTap *Pay ₹${o.price}* below to pay with UPI (GPay, PhonePe, Paytm), card or net banking. Your order goes through automatically once the payment is done.\n\n⏳ The link works for 20 minutes.`,
@@ -525,7 +525,7 @@ const orderMsg = {
     locationRequest: true,
   }),
   confirmAddress: (o) => ({
-    text: `📍 *Delivery address*\n${o.address || "(no street address found for this pin)"}\n\n🗺️ ${o.location}\n\nIs this address correct?`,
+    text: `📍 *Delivery address*\n${o.address || "(no street address found for this pin)"}` + (o.location ? `\n\n🗺️ ${o.location}` : "") + `\n\nIs this address correct?`,
     buttons: [{ id: `addr_ok:${o.id}`, title: "✅ Confirm" }, { id: `addr_edit:${o.id}`, title: "✏️ Update address" }],
   }),
   // Delivery area check (pin farther than the delivery radius)
@@ -535,12 +535,13 @@ const orderMsg = {
   }),
   farCancelled: (o, maxKm) => ({ text: `❌ Order #${o.id} is cancelled, as your location is outside our ${maxKm} km delivery area.\n\nSend *Hi* any time to order again.` }),
   typeAddress: (o) => ({
-    text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.\n(We deliver to the pin you shared on the map. For a different place, tap *Send location* again by typing *location*.)` +
+    text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.\n(To share a map pin instead, type *location*.)` +
       (o.address ? `\n\nCurrent: ${o.address}` : ""),
   }),
   owner: (o) => ({
     text: (o.test ? "🧪 *TEST ORDER: no real money was paid*\n" : "") + `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.lines || o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
-      (o.location ? `\n📍 ${o.km ? o.km + " km away · " : ""}${o.address ? o.address + "\n" : ""}${o.location}` : "") + (o.rzpPaid ? `\n\n✅ Paid online. Accept to start cooking, or reject (refund by hand).` : `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`),
+      (o.typedAddr ? `\n📍 ${o.address}\n⚠️ Address typed by the customer (no map pin, distance not checked)` :
+       o.location ? `\n📍 ${o.km ? o.km + " km away · " : ""}${o.address ? o.address + "\n" : ""}${o.location}` : "") + (o.rzpPaid ? `\n\n✅ Paid online. Accept to start cooking, or reject (refund by hand).` : `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`),
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),
   confirmed: (o) => ({

@@ -143,7 +143,7 @@ async function syncCatalog() {
 }
 // Welcome is followed by this: a "View items" button that opens the whole menu inside WhatsApp.
 const catalogMessage = (to) => ({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
-  type: "catalog_message", body: { text: "🛒 *Order from the full menu*\nTap *View catalog*, add dishes with *+* and *−* to set how many, then open your cart and tap *Send*." },
+  type: "catalog_message", body: { text: "🛒 *Order from the full menu*\nTap *View catalog*, add dishes with *+* and *−* to set how many, then open your cart 🛒 and tap *Send to business*." },
   action: { name: "catalog_message", parameters: { thumbnail_product_retailer_id: (allDishes().find((d) => d.available) || allDishes()[0]).id } } } });
 // A category opens as a list from the catalog (photos, prices, + / −).
 let catalogOffUntil = 0;
@@ -153,7 +153,7 @@ function toProductList(to, c) {
   const off = sections.flatMap((x) => x.dishes).filter((d) => !d.available).map((d) => d.name);
   return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
     type: "product_list", header: { type: "text", text: c.title.slice(0, 60) },
-    body: { text: ((c.body || "Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart and tap *Send*. " +
+    body: { text: ((c.body || "Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart 🛒 and tap *Send to business*. " +
       "You can add dishes from other categories to the same cart.") + (off.length ? `\n\n${NA}: ${off.join(", ")}` : "")).slice(0, 1024) },
     action: { catalog_id: CATALOG_ID, sections: sections.map((x) => ({ title: x.title.slice(0, 24),
       product_items: x.dishes.map((d) => ({ product_retailer_id: d.id })) })) } } };
@@ -234,7 +234,7 @@ async function saveToSheet(o) {
   if (!SHEET_WEBHOOK_URL) { console.log("SHEET_WEBHOOK_URL not set; order not saved:", o.id); return false; }
   try {
     const res = await fetch(SHEET_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ secret: SHEET_SECRET, ...o }) });
+      body: JSON.stringify({ secret: SHEET_SECRET, ...o, ...(o.typedAddr ? { address: `${o.address} (typed by customer, no map pin)`, location: "" } : {}) }) });
     const out = await res.text();
     if (!res.ok || !out.includes("ok")) { console.error("Sheet failed:", res.status, out.slice(0, 200)); return false; }
     return true;
@@ -694,7 +694,7 @@ async function handle(msg, name) {
       const km = kmFromShop(+l.latitude, +l.longitude); o.km = Math.round(km * 10) / 10;
       if (km > maxKm) return say(from, orderMsg.tooFar(o, km, maxKm)); // no address or payment step
     }
-    o.location = mapsLink(l.latitude, l.longitude);
+    o.location = mapsLink(l.latitude, l.longitude); o.typedAddr = false;
     o.address = [l.name, l.address].filter(Boolean).join(", ") || await reverseGeocode(l.latitude, l.longitude) || "";
     return say(from, orderMsg.confirmAddress(o));
   }
@@ -727,7 +727,8 @@ async function handle(msg, name) {
   const addrId = awaitingAddress.get(from);
   if (addrId && text && !tapped && !GREETINGS.includes(text.toLowerCase())) {
     const o = orders.get(addrId); awaitingAddress.delete(from);
-    o.address = text.slice(0, 300);
+    // A typed address replaces the pin: the old map link would send the rider to the wrong place
+    o.address = text.slice(0, 300); o.location = ""; o.km = 0; o.typedAddr = true;
     return say(from, orderMsg.confirmAddress(o));
   }
   if (kind === "undo") {

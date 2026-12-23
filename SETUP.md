@@ -175,9 +175,13 @@ Once the customer has paid (Razorpay confirms it, or they tap *I've paid* in the
 
 Order numbers are the India date and time of the order, then a 2-digit counter: `ddMMyyyyHHmmss` + `01`. An order at 11:07:10 PM on 21 Dec 2026 is **2112202623071001**; a second order in that same second is **2112202623071002**. The counter starts again at 01 every second. The sheet stores the number as text so Google Sheets doesn't round it.
 
+## Catalog banner and button
+- The grey banner at the top of the catalog is the WhatsApp **profile photo** and **display name** of the bot's number. Set a photo: business.facebook.com → **WhatsApp Manager** → **Account tools → Phone numbers** → click the number → **Profile** → **Profile picture** → upload a square photo (640×640 or bigger) → **Save**. The name can be changed there too (Meta reviews it), but not hidden.
+- WhatsApp's own cart button always says **Send to business**; bots can't rename it. The bot's messages tell customers to tap it to send their cart.
+
 ## Delivery area (5 km)
 
-Delivery is only for map pins within 5 km (straight line) of the restaurant's Google Maps pin (12.8951011, 77.6094234). A pin farther away gets "Sorry, that location is about 8.9 km away" with three buttons: 📍 Other location, 🥡 Takeaway, ❌ Cancel (a short "order cancelled" message; the cart is empty). No address or payment step is shown for it. A typed address only corrects the text (flat number, landmark); delivery always goes to the pin. The owner's order alert shows how far away the pin is.
+Delivery is only for map pins within 5 km (straight line) of the restaurant's Google Maps pin (12.8951011, 77.6094234). A pin farther away gets "Sorry, that location is about 8.9 km away" with three buttons: 📍 Other location, 🥡 Takeaway, ❌ Cancel (a short "order cancelled" message; the cart is empty). No address or payment step is shown for it. If the customer taps **Update address** and types an address, the old map pin is dropped everywhere (customer message, owner alert, sheet). The owner alert says the address was typed and its distance was not checked; the sheet marks it "(typed by customer, no map pin)". To use a map pin again the customer types *location*. The owner's order alert shows how far away the pin is.
 
 To change it, add on Render: `DELIVERY_KM` (e.g. `7`), or `RESTAURANT_LAT` / `RESTAURANT_LNG` for a different pin.
 
