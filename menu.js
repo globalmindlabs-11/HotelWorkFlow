@@ -220,6 +220,7 @@ function screen(id, cart = {}) {
     return addedScreen(cart, d, 1);
   }
   if (kind === "cart") return cartScreen(cart);
+  if (kind === "editcart") return cartCount(cart) ? { cartLink: true, text: "✏️ Tap *Open cart* to change quantities with − / +. *Add Dish* on that page takes you back to the menu." } : cartScreen(cart);
   // ➖ / ➕ on a cart card: change that dish, then show it again with ➖ / ➕ so repeated taps stay on it
   if (kind === "cinc" || kind === "cdec") {
     const d = findDish(arg); if (!d) return cartScreen(cart);
@@ -336,14 +337,14 @@ function addedScreen(cart, d, n) {
     buttons: [{ id: "checkout", title: "✅ Checkout" }, { id: "cart", title: "🛒 View cart" }, { id: key, title: "🔄 Show dishes" }],
   };
 }
-// The cart. The server adds an "✏️ Edit cart" link: one page with − / + beside each dish (cartPage).
+// The cart: Edit cart (opens the − / + page), Checkout, Clear cart.
 function cartScreen(cart, head) {
   const n = cartCount(cart);
   if (!n) return { text: "🛒 Your cart is empty. Pick a dish to add it.", buttons: [{ id: "main", title: "🏠 Main menu" }] };
   return {
-    cartPage: true,
     text: (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`,
-    buttons: [{ id: "main", title: "➕ Add Dish" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
+    // WhatsApp can't put a link button next to reply buttons, so "Edit cart" answers with the link to the − / + page
+    buttons: [{ id: "editcart", title: "✏️ Edit cart" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
   };
 }
 

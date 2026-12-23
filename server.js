@@ -175,12 +175,10 @@ async function send(payload) {
   return res.ok;
 }
 async function say(to, s) {
-  if (s.cartPage && PUBLIC_URL) { // cart summary with "✏️ Edit cart" (the − / + page), then Add Dish / Checkout / Clear
-    const ok = await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
-      type: "cta_url", body: { text: (s.text + "\n\nTap *Edit cart* to change quantities with − / +.").slice(0, 1024) },
-      action: { name: "cta_url", parameters: { display_text: "✏️ Edit cart", url: `${PUBLIC_URL}/c/${cartLink(to)}` } } } });
-    if (ok) return send(toWhatsApp(to, { text: "Or carry on here:", buttons: s.buttons }));
-  }
+  if (s.cartLink && PUBLIC_URL) // "✏️ Edit cart" → the link to the − / + cart page
+    return send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+      type: "cta_url", body: { text: s.text },
+      action: { name: "cta_url", parameters: { display_text: "🛒 Open cart", url: `${PUBLIC_URL}/c/${cartLink(to)}` } } } });
   const plist = s.cards && Date.now() > catalogOffUntil && toProductList(to, s.cards);
   if (plist) {
     if (await send(plist)) return true;
