@@ -138,13 +138,14 @@ const catalogMessage = (to) => ({ messaging_product: "whatsapp", recipient_type:
 let catalogOffUntil = 0;
 function toProductList(to, c) {
   if (!CATALOG_ID) return null;
-  const off = c.dishes.filter((d) => !d.available).map((d) => d.name);
+  const sections = c.sections || [{ title: c.title.replace(/^\S+\s/, ""), dishes: c.dishes }];
+  const off = sections.flatMap((x) => x.dishes).filter((d) => !d.available).map((d) => d.name);
   return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
     type: "product_list", header: { type: "text", text: c.title.slice(0, 60) },
-    body: { text: ("Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart and tap *Send*. " +
-      "You can add dishes from other categories to the same cart." + (off.length ? `\n\n${NA}: ${off.join(", ")}` : "")).slice(0, 1024) },
-    action: { catalog_id: CATALOG_ID, sections: [{ title: c.title.replace(/^\\S+\\s/, "").slice(0, 24),
-      product_items: c.dishes.map((d) => ({ product_retailer_id: d.id })) }] } } };
+    body: { text: ((c.body || "Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart and tap *Send*. " +
+      "You can add dishes from other categories to the same cart.") + (off.length ? `\n\n${NA}: ${off.join(", ")}` : "")).slice(0, 1024) },
+    action: { catalog_id: CATALOG_ID, sections: sections.map((x) => ({ title: x.title.slice(0, 24),
+      product_items: x.dishes.map((d) => ({ product_retailer_id: d.id })) })) } } };
 }
 
 // ---------- WhatsApp sending ----------
@@ -181,16 +182,18 @@ async function say(to, s) {
     console.error("Catalog list refused: using photo cards for 5 minutes, then trying the catalog again.");
   }
   if (s.fullMenu) {
+    // "Hi": two catalog lists with + / −, one cart. Veg first, so vegetarians only open that one.
     if (CATALOG_ID && Date.now() > catalogOffUntil) {
-      const thumb = allDishes().find((d) => d.available) || allDishes()[0];
-      const ok = await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
-        type: "catalog_message", body: { text: s.text.slice(0, 1024) },
-        action: { name: "catalog_message", parameters: { thumbnail_product_retailer_id: thumb.id } } } });
-      if (ok) return send(toWhatsApp(to, s.after));
+      const C = CATEGORIES;
+      if (await send(toProductList(to, { title: "🥬 Veg menu", body: s.text, dishes: C.veg.dishes }))) {
+        return send(toProductList(to, { title: "🍗 Non-veg menu",
+          body: "Seafood, chicken and mutton. Tap *View items*; dishes go into the same cart as the veg ones.",
+          sections: ["seafood", "chicken", "mutton"].map((k) => ({ title: C[k].title, dishes: C[k].dishes })) }));
+      }
       catalogOffUntil = Date.now() + 5 * 60000;
-      console.error("Catalog message refused: using the category list for 5 minutes, then trying the catalog again.");
+      console.error("Catalog list refused: using the category list for 5 minutes, then trying the catalog again.");
     }
-    return send(toWhatsApp(to, { text: s.text.replace(/Tap \*View catalog\*[^]*?\*Send\*\./, "Tap *View menu* and pick a section."), list: s.list }));
+    return send(toWhatsApp(to, { text: s.textNoCatalog, list: s.list }));
   }
   const form = s.cards && toFlow(to, s.cards);
   if (form) {
@@ -404,7 +407,8 @@ async function undoOrder(from, o) {
 }
 const GREETINGS = ["hi", "hii", "hello", "hey", "menu", "start", "hai"];
 const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "non-veg": "nonveg", "2": "nonveg",
-                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton", cart: "cart", checkout: "checkout" };
+                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton", cart: "cart", checkout: "checkout",
+                contact: "contact", table: "contact", call: "contact", "book table": "contact" };
 
 async function handle(msg, name) {
   const from = msg.from;

@@ -131,14 +131,15 @@ function screen(id, cart = {}) {
   const [kind, arg, arg2] = id.split(":");
   if (kind === "main" || !kind) {
     const n = cartCount(cart);
+    const head = `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\n`;
+    const tail = (n ? `\n\n🛒 Your cart: ${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)} (type *cart* to see it)` : "") +
+      "\n\n📞 To call us or book a table, type *contact*.";
     return {
-      text: `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\nTap *View catalog* to see the full menu, veg and non-veg. Add dishes with *+* and *−*, then open your cart and tap *Send*.` +
-        (n ? `\n\n🛒 Your cart: ${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)}` : ""),
-      fullMenu: true, // the server sends WhatsApp's "View catalog" (every dish), then the buttons below
-      after: { text: "🥬 Vegetarian? Tap *Veg only* to see just the veg dishes.",
-        buttons: [{ id: "veg", title: "🥬 Veg only" },
-          n ? { id: "cart", title: "🛒 View cart" } : { id: "contact", title: "📞 Contact / Table" }] },
-      // Without the catalog: one list with every category
+      // The server sends two WhatsApp catalog lists: 🥬 Veg menu, then 🍗 Non-veg menu (one cart for both)
+      fullMenu: true,
+      text: head + "🥬 Veg menu is below, then the 🍗 Non-veg menu. Tap *View items*, add dishes with *+* and *−*, then open your cart and tap *Send*." + tail,
+      // Without the catalog: one list with every section
+      textNoCatalog: head + "Tap *View menu* and pick a section." + tail,
       list: { button: "View menu", section: "Menu", rows: Object.entries(CATEGORIES).map(([k, c]) => ({ id: k,
         title: `${c.emoji} ${c.title}`.slice(0, 24), description: c.dishes.slice(0, 3).map((d) => d.name).join(", ").slice(0, 72) }))
         .concat(n ? [{ id: "cart", title: "🛒 View cart", description: `${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)}` }] : [])
