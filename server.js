@@ -9,7 +9,7 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder, DISCOUNT, discountName, todayIST, RESTAURANT, cartScreen, UNDO_SECS } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder, DISCOUNT, discountName, todayIST, RESTAURANT, cartScreen, UNDO_SECS, searchScreen } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
@@ -532,6 +532,9 @@ async function handle(msg, name) {
   if (TYPED[t]) return say(from, screen(TYPED[t], cartOf(from)));
   if (GREETINGS.includes(t)) return say(from, screen("main", cartOf(from)));
   // A typed order: "2 prawns ghee roast, 1 neer dosa"
+  // A dish name without a quantity is a search: "crab" → matching dishes with + / −
+  const found = text && searchScreen(text, cartOf(from));
+  if (found) return say(from, found);
   const typedReply = text && typedOrder(cartOf(from), text);
   if (typedReply) return say(from, typedReply);
   // Anything else (address, guest count) is left for staff to read in the chat.

@@ -138,7 +138,7 @@ function screen(id, cart = {}) {
       // The server sends WhatsApp's "View catalog": every dish, veg and non-veg, one cart
       fullMenu: true,
       text: head + "Tap *View catalog* for the full menu, veg and non-veg together. Add any dishes with *+* and *−*, then open your cart and tap *Send*." +
-        "\n\n🥬 Vegetarian? Type *veg* to see only the veg dishes." + tail,
+        "\n\n🔍 Looking for something? Type its name, e.g. *crab* or *biryani*.\n🥬 Vegetarian? Type *veg* to see only the veg dishes." + tail,
       // Without the catalog: one list with every section
       textNoCatalog: head + "Tap *View menu* and pick a section." + tail,
       list: { button: "View menu", section: "Menu", rows: Object.entries(CATEGORIES).map(([k, c]) => ({ id: k,
@@ -397,6 +397,28 @@ function typedOrder(cart, text) {
   if (!added.length) return { text: notes.join("\n") + `\n\nType like this: *2 prawns ghee roast, 1 neer dosa*`, buttons: [{ id: "main", title: "🏠 Main menu" }, ...(cartCount(cart) ? [{ id: "cart", title: "🛒 View cart" }] : [])] };
   return cartScreen(cart, `✅ Added ${added.join(", ")}${note}`);
 }
+// Typed search: "crab", "fish fry", "biryani" → the matching dishes, ready to add with + / −.
+// A typed quantity ("2 crab sukka") is still a typed order instead.
+function searchDishes(text) {
+  const q = norm(String(text || "")).replace(/\b(search|find|show|me|any|do you have|have|the)\b/g, " ").replace(/\s+/g, " ").trim();
+  const words = q.split(" ").filter((w) => w.length >= 3);
+  if (!words.length || words.length > 4) return [];
+  const hit = (str) => { const dw = norm(str).split(" "); return words.every((w) => dw.some((x) => x.startsWith(w) || (w.startsWith(x) && x.length >= 4))); };
+  const byName = allDishes().filter((d) => hit(d.name));
+  return (byName.length ? byName : allDishes().filter((d) => hit(`${d.name} ${d.desc}`))).slice(0, 10);
+}
+function searchScreen(text, cart = {}) {
+  if (/[\d,;+&]/.test(text)) return null;
+  const found = searchDishes(text); if (!found.length) return null;
+  const label = text.trim().slice(0, 30);
+  return {
+    cards: { key: "search", title: `🔍 ${label}`, dishes: found, back: "main",
+      text: `🔍 *${found.length} dish${found.length > 1 ? "es" : ""} for "${label}"*\nSwipe 👉 and tap *Add to cart*.` },
+    text: `🔍 *${found.length} dish${found.length > 1 ? "es" : ""} for "${label}"*\n\nTap *View dishes* and pick one.`,
+    list: { button: "View dishes", rows: found.map((d) => ({ id: `dish:${d.id}`, title: d.name.slice(0, 24),
+      description: (d.available ? `₹${d.price} · ${d.desc}` : `${NA} · ₹${d.price}`).slice(0, 72) })) },
+  };
+}
 const ORDER_TIP = "\n\n✍️ Want several dishes at once? Just type them, e.g. *2 prawns ghee roast, 1 neer dosa*";
 
 const catKeyOf = (cat) => Object.keys(CATEGORIES).find((k) => CATEGORIES[k] === cat);
@@ -495,4 +517,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, todayIST, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen, UNDO_SECS, orderId };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, todayIST, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen, UNDO_SECS, orderId, searchScreen, searchDishes };
