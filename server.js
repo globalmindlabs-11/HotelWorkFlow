@@ -175,6 +175,17 @@ async function send(payload) {
   return res.ok;
 }
 async function say(to, s) {
+  if (s.cartCards) { // one card per cart dish with ➖ / ➕, then the cart summary
+    const c = s.cartCards, photos = c.items.map((x) => photoUrl(x.d));
+    if (!photos.some((p) => !p)) await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+      type: "carousel", body: { text: c.text },
+      action: { cards: c.items.map((x, i) => ({ card_index: i, type: "cta_url",
+        header: { type: "image", image: { link: photos[i] } },
+        body: { text: `*${x.d.name}*\n${x.qty} × ₹${x.d.price} = ₹${x.qty * x.d.price}`.slice(0, 160) },
+        action: { buttons: [{ type: "quick_reply", quick_reply: { id: `cdec:${x.d.id}`, title: "➖ One less" } },
+                            { type: "quick_reply", quick_reply: { id: `cinc:${x.d.id}`, title: "➕ One more" } }] } })) } } });
+    return send(toWhatsApp(to, { ...s, cartCards: null }));
+  }
   const plist = s.cards && Date.now() > catalogOffUntil && toProductList(to, s.cards);
   if (plist) {
     if (await send(plist)) return true;

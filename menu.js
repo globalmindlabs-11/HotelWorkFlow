@@ -220,6 +220,16 @@ function screen(id, cart = {}) {
     return addedScreen(cart, d, 1);
   }
   if (kind === "cart") return cartScreen(cart);
+  // ➖ / ➕ on a cart card: change that dish, then show it again with ➖ / ➕ so repeated taps stay on it
+  if (kind === "cinc" || kind === "cdec") {
+    const d = findDish(arg); if (!d) return cartScreen(cart);
+    const q = Math.max(0, Math.min(50, (cart[d.id] || 0) + (kind === "cinc" ? 1 : -1)));
+    if (!q) { delete cart[d.id]; return cartScreen(cart, `🗑️ Removed ${d.name}`); }
+    cart[d.id] = q;
+    if (cartItems(cart).length === 1) return cartScreen(cart, `✅ ${d.name}: now *${q}*`);
+    return { text: `✅ *${d.name}*: now *${q}* · ₹${q * d.price}\n\n🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`,
+      buttons: [{ id: `cdec:${d.id}`, title: "➖ One less" }, { id: `cinc:${d.id}`, title: "➕ One more" }, { id: "checkout", title: "✅ Checkout" }] };
+  }
   // ✏️ Edit quantity: pick a dish in the cart → pick the new quantity (or Remove) → the updated cart
   if (kind === "edit") {
     const items = cartItems(cart);
@@ -326,12 +336,20 @@ function addedScreen(cart, d, n) {
     buttons: [{ id: "checkout", title: "✅ Checkout" }, { id: "cart", title: "🛒 View cart" }, { id: key, title: "🔄 Show dishes" }],
   };
 }
+// The cart. With 2–10 dishes the server first sends one swipeable card per dish with ➖ / ➕
+// (WhatsApp can't put + / − inside a text message), then this summary.
 function cartScreen(cart, head) {
-  const n = cartCount(cart);
+  const n = cartCount(cart), items = cartItems(cart);
   if (!n) return { text: "🛒 Your cart is empty. Pick a dish to add it.", buttons: [{ id: "main", title: "🏠 Main menu" }] };
+  const sum = (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`;
+  if (items.length === 1) { // one dish: its ➖ / ➕ go right on the cart message
+    const d = items[0].d;
+    return { text: sum + "\n\nTap ➖ / ➕ to change how many. Type *menu* to add other dishes.", image: d,
+      buttons: [{ id: `cdec:${d.id}`, title: "➖ One less" }, { id: `cinc:${d.id}`, title: "➕ One more" }, { id: "checkout", title: "✅ Checkout" }] };
+  }
   return {
-    text: (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`,
-    buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "checkout", title: "✅ Checkout" }, { id: "edit", title: "✏️ Edit quantity" }],
+    cartCards: items.length <= 10 ? { text: "🛒 Swipe 👉 and tap ➖ / ➕ to change how many.", items } : null,
+    text: sum, buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
   };
 }
 
