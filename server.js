@@ -175,16 +175,11 @@ async function send(payload) {
   return res.ok;
 }
 async function say(to, s) {
-  if (s.cartCards) { // one card per cart dish with ➖ / ➕, then the cart summary
-    const c = s.cartCards, photos = c.items.map((x) => photoUrl(x.d));
-    if (!photos.some((p) => !p)) await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
-      type: "carousel", body: { text: c.text },
-      action: { cards: c.items.map((x, i) => ({ card_index: i, type: "cta_url",
-        header: { type: "image", image: { link: photos[i] } },
-        body: { text: `*${x.d.name}*\n${x.qty} × ₹${x.d.price} = ₹${x.qty * x.d.price}`.slice(0, 160) },
-        action: { buttons: [{ type: "quick_reply", quick_reply: { id: `cdec:${x.d.id}`, title: "➖ One less" } },
-                            { type: "quick_reply", quick_reply: { id: `cinc:${x.d.id}`, title: "➕ One more" } }] } })) } } });
-    return send(toWhatsApp(to, { ...s, cartCards: null }));
+  if (s.cartPage && PUBLIC_URL) { // cart summary with "✏️ Edit cart" (the − / + page), then Add Dish / Checkout / Clear
+    const ok = await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+      type: "cta_url", body: { text: (s.text + "\n\nTap *Edit cart* to change quantities with − / +.").slice(0, 1024) },
+      action: { name: "cta_url", parameters: { display_text: "✏️ Edit cart", url: `${PUBLIC_URL}/c/${cartLink(to)}` } } } });
+    if (ok) return send(toWhatsApp(to, { text: "Or carry on here:", buttons: s.buttons }));
   }
   const plist = s.cards && Date.now() > catalogOffUntil && toProductList(to, s.cards);
   if (plist) {
@@ -388,6 +383,24 @@ async function reverseGeocode(lat, lng) {
 const carts = new Map(); // customer number → { dishId: quantity }
 const cartOf = (n) => { if (!carts.has(n)) carts.set(n, {}); return carts.get(n); };
 const lastOrder = new Map(); // customer number → latest order id
+// Cart page links: a random token per customer, valid for 3 hours. The page only edits the cart;
+// orders already placed are separate, so an old link can't change them.
+const cartTokens = new Map(); // token → { from, exp }
+const tokenOf = new Map();    // customer number → token
+function cartLink(from) {
+  const t = tokenOf.get(from), c = t && cartTokens.get(t);
+  if (c && c.exp > Date.now() + 30 * 60000) return t;
+  const tok = crypto.randomBytes(16).toString("base64url");
+  cartTokens.set(tok, { from, exp: Date.now() + 3 * 3600000 }); tokenOf.set(from, tok);
+  for (const [k, v] of cartTokens) if (v.exp < Date.now()) cartTokens.delete(k);
+  return tok;
+}
+let botNumber = (process.env.BOT_NUMBER || "").replace(/\D/g, ""); // for the "back to WhatsApp" link
+async function findBotNumber() {
+  if (botNumber || !PHONE_NUMBER_ID || !WHATSAPP_TOKEN) return;
+  const r = await graph("GET", `${PHONE_NUMBER_ID}?fields=display_phone_number`).catch(() => null);
+  if (r && r.out && r.out.display_phone_number) botNumber = r.out.display_phone_number.replace(/\D/g, "");
+}
 async function askPayment(to, o) {
   lastOrder.set(to, o.id);
   if (PUBLIC_URL && await payButton(to, o)) return;
@@ -562,6 +575,36 @@ function payPage(o) {
 <script>setTimeout(()=>{location.href=${JSON.stringify(upi)}},300)</script></body></html>`;
 }
 
+// ---------- Cart page: − / + beside each dish ----------
+function cartPage(from, tok) {
+  const cart = cartOf(from), esc = (x) => String(x).replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+  const items = Object.entries(cart).map(([id, q]) => ({ d: findDish(id), q })).filter((x) => x.d)
+    .map(({ d, q }) => ({ id: d.id, name: d.name, price: d.price, q, ok: d.available, img: photoUrl(d) || "" }));
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Your cart</title>
+<style>*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;color:#111;background:#f4f4f2;padding-bottom:150px}
+h1{font-size:19px;margin:0;padding:16px;background:#075e54;color:#fff}.it{display:flex;align-items:center;gap:12px;background:#fff;padding:12px 14px;border-bottom:1px solid #eee}
+.it img{width:56px;height:56px;border-radius:8px;object-fit:cover;background:#ddd}.nm{flex:1}.nm b{display:block;font-size:15px}.nm small{color:#666}
+.qt{display:flex;align-items:center;gap:10px}.qt button{width:36px;height:36px;border-radius:50%;border:1.5px solid #0a7d4f;background:#fff;color:#0a7d4f;font-size:22px;line-height:1}
+.qt span{min-width:22px;text-align:center;font-weight:700;font-size:17px}.na{opacity:.5}.na .nm small{color:#b00}
+.ft{position:fixed;left:0;right:0;bottom:0;background:#fff;padding:12px 14px;box-shadow:0 -2px 8px rgba(0,0,0,.08)}
+.tot{display:flex;justify-content:space-between;font-weight:700;font-size:18px;margin-bottom:10px}.bt{display:flex;gap:10px}
+.bt button{flex:1;padding:14px;border-radius:26px;font-size:16px;font-weight:600;border:1.5px solid #0a7d4f;background:#fff;color:#0a7d4f}
+.bt .go{background:#0a7d4f;color:#fff}.empty{padding:40px 20px;text-align:center;color:#555}</style></head><body>
+<h1>🛒 Your cart</h1><div id="list"></div><div class="ft"><div class="tot"><span>Total</span><span id="tot"></span></div>
+<div class="bt"><button onclick="go('add')">➕ Add Dish</button><button class="go" id="co" onclick="go('checkout')">✅ Checkout</button></div></div>
+<script>const items=${JSON.stringify(items).replace(/</g, "\\u003c")};
+function draw(){const L=document.getElementById('list');const live=items.filter(x=>x.q>0);
+ L.innerHTML=live.length?items.map((x,i)=>x.q>0?'<div class="it'+(x.ok?'':' na')+'"><img alt="" src="'+x.img+'"><div class="nm"><b></b><small></small></div><div class="qt"><button onclick="ch('+i+',-1)">−</button><span>'+x.q+'</span><button onclick="ch('+i+',1)"'+(x.ok?'':' disabled')+'>+</button></div></div>':'').join(''):'<div class="empty">Your cart is empty. Tap <b>Add Dish</b> to pick dishes.</div>';
+ let k=0;L.querySelectorAll('.it').forEach(e=>{const x=live[k++];e.querySelector('b').textContent=x.name;e.querySelector('small').textContent=x.ok?'₹'+x.price+' each · ₹'+x.price*x.q:'Not available right now'});
+ document.getElementById('tot').textContent='₹'+live.filter(x=>x.ok).reduce((s,x)=>s+x.q*x.price,0);document.getElementById('co').disabled=!live.some(x=>x.ok)}
+function ch(i,d){items[i].q=Math.max(0,Math.min(50,items[i].q+d));draw()}
+async function go(next){document.querySelectorAll('button').forEach(b=>b.disabled=true);
+ const q={};items.forEach(x=>q[x.id]=x.q);let wa='';
+ try{const r=await fetch(location.pathname,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({items:q,next})});wa=(await r.json()).wa||''}catch(e){}
+ if(wa)location.href=wa;else document.body.innerHTML='<div class="empty">✅ Saved. Go back to WhatsApp.</div>'}
+draw()</script></body></html>`;
+}
+
 // ---------- HTTP server ----------
 http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
@@ -581,6 +624,30 @@ http.createServer((req, res) => {
     if (![".jpg", ".jpeg", ".png"].includes(ext) || !fs.existsSync(full)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { "Content-Type": ext === ".png" ? "image/png" : "image/jpeg", "Cache-Control": "public, max-age=86400" });
     return fs.createReadStream(full).pipe(res);
+  }
+
+  if (url.pathname.startsWith("/c/")) {
+    const tok = url.pathname.slice(3), link = cartTokens.get(tok);
+    if (!link || link.exp < Date.now()) { res.writeHead(410, { "Content-Type": "text/html; charset=utf-8" });
+      return res.end('<meta name="viewport" content="width=device-width,initial-scale=1"><p style="font:17px system-ui;padding:30px">This cart link has expired. Go back to WhatsApp and type <b>cart</b> for a new one.</p>'); }
+    if (req.method === "GET") { res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store" }); return res.end(cartPage(link.from, tok)); }
+    if (req.method === "POST") {
+      let raw = ""; req.on("data", (c) => { raw += c; if (raw.length > 20000) req.destroy(); });
+      req.on("end", async () => {
+        let body = {}; try { body = JSON.parse(raw); } catch {}
+        const cart = cartOf(link.from);
+        // Only dishes already in the cart can change here, and prices always come from the server.
+        for (const [id, q] of Object.entries(body.items || {})) {
+          if (!(id in cart)) continue;
+          const n = Math.max(0, Math.min(50, parseInt(q, 10) || 0)), d = findDish(id);
+          if (!d || !n || !d.available) delete cart[id]; else cart[id] = n;
+        }
+        const wa = botNumber ? `https://wa.me/${botNumber}` : "";
+        res.writeHead(200, { "Content-Type": "application/json" }); res.end(JSON.stringify({ ok: true, wa }));
+        await say(link.from, body.next === "checkout" ? screen("checkout", cart) : body.next === "add" ? screen("main", cart) : cartScreen(cart, "✏️ Cart updated"));
+      });
+      return;
+    }
   }
 
   if (req.method === "GET" && url.pathname.startsWith("/pay/")) {
@@ -634,7 +701,7 @@ http.createServer((req, res) => {
   res.writeHead(200); res.end("Coastal Vaibhava bot is running");
 }).listen(PORT, () => {
   console.log(`Listening on ${PORT}`);
-  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); });
+  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); findBotNumber(); });
   // Render's free plan puts the bot to sleep after 15 idle minutes, and waking it makes the first "Hi" slow.
   // Pinging our own public address every 10 minutes keeps it awake (set KEEP_AWAKE=off to stop this).
   if (PUBLIC_URL && process.env.KEEP_AWAKE !== "off")

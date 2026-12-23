@@ -336,20 +336,14 @@ function addedScreen(cart, d, n) {
     buttons: [{ id: "checkout", title: "✅ Checkout" }, { id: "cart", title: "🛒 View cart" }, { id: key, title: "🔄 Show dishes" }],
   };
 }
-// The cart. With 2–10 dishes the server first sends one swipeable card per dish with ➖ / ➕
-// (WhatsApp can't put + / − inside a text message), then this summary.
+// The cart. The server adds an "✏️ Edit cart" link: one page with − / + beside each dish (cartPage).
 function cartScreen(cart, head) {
-  const n = cartCount(cart), items = cartItems(cart);
+  const n = cartCount(cart);
   if (!n) return { text: "🛒 Your cart is empty. Pick a dish to add it.", buttons: [{ id: "main", title: "🏠 Main menu" }] };
-  const sum = (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`;
-  if (items.length === 1) { // one dish: its ➖ / ➕ go right on the cart message
-    const d = items[0].d;
-    return { text: sum + "\n\nTap ➖ / ➕ to change how many. Type *menu* to add other dishes.", image: d,
-      buttons: [{ id: `cdec:${d.id}`, title: "➖ One less" }, { id: `cinc:${d.id}`, title: "➕ One more" }, { id: "checkout", title: "✅ Checkout" }] };
-  }
   return {
-    cartCards: items.length <= 10 ? { text: "🛒 Swipe 👉 and tap ➖ / ➕ to change how many.", items } : null,
-    text: sum, buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
+    cartPage: true,
+    text: (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`,
+    buttons: [{ id: "main", title: "➕ Add Dish" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
   };
 }
 
