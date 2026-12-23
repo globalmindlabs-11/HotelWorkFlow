@@ -149,7 +149,7 @@ Order numbers are the India date and time of the order, then a 2-digit counter: 
 
 ## Delivery area (5 km)
 
-Delivery is only for map pins within 5 km (straight line) of the restaurant's Google Maps pin (12.8951011, 77.6094234). A pin farther away gets "Sorry, that location is about 8.9 km away" with three buttons: 📍 Other location, 🥡 Takeaway, ❌ Cancel (the dishes go back into the cart). No address or payment step is shown for it. A typed address only corrects the text (flat number, landmark); delivery always goes to the pin. The owner's order alert shows how far away the pin is.
+Delivery is only for map pins within 5 km (straight line) of the restaurant's Google Maps pin (12.8951011, 77.6094234). A pin farther away gets "Sorry, that location is about 8.9 km away" with three buttons: 📍 Other location, 🥡 Takeaway, ❌ Cancel (a short "order cancelled" message; the cart is empty). No address or payment step is shown for it. A typed address only corrects the text (flat number, landmark); delivery always goes to the pin. The owner's order alert shows how far away the pin is.
 
 To change it, add on Render: `DELIVERY_KM` (e.g. `7`), or `RESTAURANT_LAT` / `RESTAURANT_LNG` for a different pin.
 

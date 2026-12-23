@@ -531,15 +531,15 @@ async function handle(msg, name) {
   }
   if (locId && !tapped && !GREETINGS.includes(text.toLowerCase())) return say(from, orderMsg.location(orders.get(locId)));
 
-  // Pin outside the delivery area: another location, switch to Takeaway, or cancel (cart comes back)
+  // Pin outside the delivery area: another location, switch to Takeaway, or cancel
   if (["relocate", "totake", "farcancel"].includes(kind)) {
     const o = orders.get(a);
     if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
     if (kind === "relocate") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
     awaitingLocation.delete(from);
     if (kind === "totake") { o.mode = "Takeaway"; o.location = ""; o.address = ""; return askPayment(from, o); }
-    o.status = "cancelled"; Object.assign(cartOf(from), o.items || {});
-    return say(from, cartScreen(cartOf(from), `Order #${o.id} cancelled.`));
+    o.status = "cancelled"; // the cart was emptied when the order was made, so nothing carries over
+    return say(from, orderMsg.farCancelled(o, maxKm));
   }
   // Typed "location" while correcting the address: share a new pin instead
   if (awaitingAddress.has(from) && /^(location|send location|pin)$/i.test(text)) {

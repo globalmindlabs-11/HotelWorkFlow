@@ -527,9 +527,10 @@ const orderMsg = {
   }),
   // Delivery area check (pin farther than the delivery radius)
   tooFar: (o, km, maxKm) => ({
-    text: `😔 Sorry, that location is about *${km.toFixed(1)} km* away. We deliver within *${maxKm} km* of the restaurant.\n\nYou can send a different location, pick it up yourself (Takeaway), or cancel. Your dishes stay in your cart if you cancel.`,
+    text: `😔 Sorry, that location is about *${km.toFixed(1)} km* away. We deliver within *${maxKm} km* of the restaurant.\n\nYou can send a different location, pick it up yourself (Takeaway), or cancel.`,
     buttons: [{ id: `relocate:${o.id}`, title: "📍 Other location" }, { id: `totake:${o.id}`, title: "🥡 Takeaway" }, { id: `farcancel:${o.id}`, title: "❌ Cancel" }],
   }),
+  farCancelled: (o, maxKm) => ({ text: `❌ Order #${o.id} is cancelled, as your location is outside our ${maxKm} km delivery area.\n\nSend *Hi* any time to order again.` }),
   typeAddress: (o) => ({
     text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.\n(We deliver to the pin you shared on the map. For a different place, tap *Send location* again by typing *location*.)` +
       (o.address ? `\n\nCurrent: ${o.address}` : ""),
