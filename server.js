@@ -175,6 +175,12 @@ async function send(payload) {
   return res.ok;
 }
 async function say(to, s) {
+  if (s.cartPage && PUBLIC_URL) { // the cart with one button that opens the − / + page
+    const ok = await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+      type: "cta_url", body: { text: `${s.text}\n\n${s.hint}`.slice(0, 1024) },
+      action: { name: "cta_url", parameters: { display_text: "Edit cart / Checkout", url: `${PUBLIC_URL}/c/${cartLink(to)}` } } } });
+    if (ok) return true; // else: the three reply buttons below
+  }
   if (s.cartLink && PUBLIC_URL) // "✏️ Edit cart" → the link to the − / + cart page
     return send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
       type: "cta_url", body: { text: s.text },
@@ -427,7 +433,7 @@ async function undoOrder(from, o) {
 }
 const GREETINGS = ["hi", "hii", "hello", "hey", "menu", "start", "hai"];
 const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "non-veg": "nonveg", "2": "nonveg",
-                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton", cart: "cart", checkout: "checkout",
+                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton", cart: "cart", checkout: "checkout", clear: "clear", "clear cart": "clear",
                 contact: "contact", table: "contact", call: "contact", "book table": "contact" };
 
 async function handle(msg, name) {
