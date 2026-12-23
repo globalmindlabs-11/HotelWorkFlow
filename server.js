@@ -495,20 +495,15 @@ async function askPayment(to, o) {
   if (PUBLIC_URL && await payButton(to, o)) return;
   return say(to, orderMsg.pay(o, UPI_ID, UPI_NAME));
 }
-// After "I've paid" the customer gets 20 seconds to cancel. Only then does the owner (the kitchen) see the order.
+// Paid: one confirmation to the customer, and the owner's alert right away (no cancel window any more).
 async function markPaid(from, o, via) {
-  o.status = "placed_hold"; o.payVia = via; o.holdUntil = Date.now() + UNDO_MS;
-  await say(from, orderMsg.placed(o, Math.round(UNDO_MS / 1000)));
-  setTimeout(() => releaseOrder(o).catch((e) => console.error("Release failed", o.id, e)), UNDO_MS);
-}
-async function releaseOrder(o) {
-  if (o.status !== "placed_hold") return; // cancelled in time
-  o.status = "awaiting_owner";
-  await say(o.from, orderMsg.waiting(o));
+  o.status = "awaiting_owner"; o.payVia = via;
+  await say(from, orderMsg.placedNow(o));
   if (!owner) return console.error("OWNER_NUMBER not set; order", o.id, "waits forever");
   const ok = await say(owner, orderMsg.owner(o));
   if (!ok) console.error("Could not reach the owner. They must message this number once every 24 hours.");
 }
+// Old messages may still carry the 20-second "Cancel order" button; a tap gets the "call us" reply in undoOrder.
 async function undoOrder(from, o) {
   if (o.status !== "placed_hold" || Date.now() > o.holdUntil) return say(from, orderMsg.tooLate(o, callNumber));
   o.status = "cancelled"; o.cancelled = new Date().toISOString();

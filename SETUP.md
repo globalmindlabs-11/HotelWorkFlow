@@ -135,11 +135,11 @@ Render's free plan puts the bot to sleep after 15 minutes with no messages. Waki
 
 ## Razorpay: payment confirmed automatically (no "I've paid")
 
-With Razorpay keys on Render, the payment message has one **Pay ₹…** button that opens a Razorpay page for the exact amount (UPI, card, net banking). When the customer pays, Razorpay tells the bot, and the order goes straight on (20-second cancel window, then the owner's alert, marked "✅ Paid online"). Without the keys, the old UPI button and "I've paid" keep working. If Razorpay can't be reached, the bot falls back to the UPI button for that order.
+With Razorpay keys on Render, the payment message has one **Pay ₹…** button that opens a Razorpay page for the exact amount (UPI, card, net banking). When the customer pays, Razorpay tells the bot, and the order goes straight to the owner's alert, marked "✅ Paid online". Without the keys, the old UPI button and "I've paid" keep working. If Razorpay can't be reached, the bot falls back to the UPI button for that order.
 
 - The link works for 20 minutes. If it expires unpaid, the customer is told the order is cancelled.
 - A payment for an order that was already cancelled tells the owner to refund it.
-- Refunds (customer cancel within 20 seconds, owner Reject) are still done by hand: Razorpay Dashboard → Transactions → Payments → open the payment → **Issue Refund**. (Razorpay can refund automatically through its API; that is switched off.)
+- Refunds (owner Reject, or a payment for a cancelled order) are done by hand: Razorpay Dashboard → Transactions → Payments → open the payment → **Issue Refund**. (Razorpay can refund automatically through its API; that is switched off.)
 - Every Razorpay event is checked with the webhook secret; a fake or repeated event is ignored. If the bot restarted after sending the link, the order is rebuilt from the payment's details.
 
 ### Test mode (works before your business is approved)
@@ -167,15 +167,9 @@ With test keys every order is marked **🧪 TEST**: in the customer's message, t
 2. Add the webhook again in Live Mode (webhooks are separate per mode), same URL and events, with a new secret.
 3. On Render replace the three values with the live ones and click **Save, rebuild and deploy**. The TEST marks stop automatically.
 
-## 20-second cancel after paying
+## After paying
 
-After the customer taps *I've paid* (or types *paid*), the bot sends "✅ Order #… placed" with a *❌ Cancel order* button. For 20 seconds the order is on hold: the owner gets nothing yet and nothing is written to the sheet.
-
-- **Cancel within 20 seconds:** the customer is told the money will be refunded to their UPI. The owner gets "Order #… cancelled · refund ₹… to +number" and refunds it from their UPI app. The order goes into the Orders tab with status *Cancelled* (reports ignore it).
-- **No tap:** after 20 seconds the owner gets the usual Accept / Reject alert.
-- **Tap after 20 seconds:** "Sorry, order #… has already gone to the kitchen. Please call us on …".
-
-The phone number in that last message is `OWNER_NUMBER`. To show a different number (for example the restaurant's landline), add `RESTAURANT_PHONE` on Render (digits with country code, e.g. `918012345678`). To change the 20 seconds, add `UNDO_SECONDS`.
+Once the customer has paid (Razorpay confirms it, or they tap *I've paid* in the UPI flow), they get one "✅ Order #… placed" message with the dishes and the amount, and the owner gets the Accept / Reject alert straight away. (The earlier 20-second Cancel button is gone; tapping it on an old message just says the order has gone to the kitchen and to call the restaurant. That message uses `OWNER_NUMBER`, or `RESTAURANT_PHONE` if set.)
 
 ## Order numbers
 

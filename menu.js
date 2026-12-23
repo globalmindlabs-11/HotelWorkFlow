@@ -553,7 +553,13 @@ const orderMsg = {
     text: `⚠️ We couldn't confirm the payment for order #${o.id}. If money was deducted, please reply here with the UTR number and our team will check.`,
     buttons: [{ id: "main", title: "🏠 Main menu" }],
   }),
-  // 20-second window after paying: the order waits before it reaches the kitchen.
+  // After paying: the order and the amount, and that the restaurant will confirm (one message, no buttons).
+  placedNow: (o) => ({
+    text: (o.test ? "🧪 *TEST ORDER* (test payment, no real money)\n" : "") + `✅ *Order #${o.id} placed*\n${o.lines || o.dish}\n\n*Paid: ₹${o.price}* · ${o.mode}\n\n` +
+      (o.rzpPaid ? "🙏 Thank you! It has gone to the restaurant. You'll get a confirmation here in a few minutes."
+                 : "🙏 Thank you! The restaurant is checking your payment. You'll get a confirmation here in a few minutes."),
+  }),
+  // (no longer used) 20-second window after paying
   placed: (o, secs) => ({
     text: (o.test ? "🧪 *TEST ORDER* (test payment, no real money)\n" : "") + `✅ *Order #${o.id} placed*\n${o.lines || o.dish}\n\n*Paid: ₹${o.price}* · ${o.mode}\n\n⏳ Changed your mind? Tap *Cancel* within ${secs} seconds.`,
     buttons: [{ id: `undo:${o.id}`, title: "❌ Cancel order" }],
