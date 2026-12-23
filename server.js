@@ -186,7 +186,7 @@ async function say(to, s) {
   if (s.cartPage && PUBLIC_URL) { // the cart with one button that opens the − / + page
     const ok = await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
       type: "cta_url", body: { text: `${s.text}\n\n${s.hint}`.slice(0, 1024) },
-      action: { name: "cta_url", parameters: { display_text: "🍛Review My Yum List", url: `${PUBLIC_URL}/c/${cartLink(to)}` } } } });
+      action: { name: "cta_url", parameters: { display_text: "🍛 Review My Oota", url: `${PUBLIC_URL}/c/${cartLink(to)}` } } } });
     if (ok) return true; // else: the three reply buttons below
   }
   if (s.cartLink && PUBLIC_URL) // "✏️ Edit cart" → the link to the − / + cart page
