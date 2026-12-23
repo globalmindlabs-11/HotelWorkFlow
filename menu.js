@@ -220,6 +220,28 @@ function screen(id, cart = {}) {
     return addedScreen(cart, d, 1);
   }
   if (kind === "cart") return cartScreen(cart);
+  // ✏️ Edit quantity: pick a dish in the cart → pick the new quantity (or Remove) → the updated cart
+  if (kind === "edit") {
+    const items = cartItems(cart);
+    if (!items.length) return cartScreen(cart);
+    return { text: "✏️ *Edit your cart*\nTap *Choose dish*, then pick the new quantity.",
+      list: { button: "Choose dish", section: "Your cart", rows: items.slice(0, 9).map((x) => ({ id: `editq:${x.d.id}`,
+        title: x.d.name.slice(0, 24), description: `Now ${x.qty} · ₹${x.qty * x.d.price}` }))
+        .concat([{ id: "clear", title: "🗑️ Clear cart", description: "Remove every dish" }]) } };
+  }
+  if (kind === "editq") {
+    const d = findDish(arg); if (!d || !cart[d.id]) return cartScreen(cart);
+    return { text: `✏️ *${d.name}* · ₹${d.price} each\nYou have *${cart[d.id]}*. Tap *Quantity* and pick the new number.`,
+      list: { button: "Quantity", section: d.name.slice(0, 24), rows: [{ id: `setcart:${d.id}:0`, title: "❌ Remove", description: "Take it out of the cart" }]
+        .concat([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ id: `setcart:${d.id}:${n}`, title: `${n}${n === cart[d.id] ? " (now)" : ""}`,
+          description: `₹${n * d.price}` }))) } };
+  }
+  if (kind === "setcart") {
+    const d = findDish(arg), n = Math.max(0, Math.min(50, parseInt(arg2, 10) || 0));
+    if (!d) return cartScreen(cart);
+    if (n) cart[d.id] = n; else delete cart[d.id];
+    return cartScreen(cart, n ? `✏️ ${d.name}: now ${n}` : `🗑️ Removed ${d.name}`);
+  }
   if (kind === "clear") { for (const k of Object.keys(cart)) delete cart[k];
     return { text: "🗑️ Your cart is empty now.", buttons: [{ id: "main", title: "🏠 Main menu" }] }; }
   if (kind === "checkout") {
@@ -309,7 +331,7 @@ function cartScreen(cart, head) {
   if (!n) return { text: "🛒 Your cart is empty. Pick a dish to add it.", buttons: [{ id: "main", title: "🏠 Main menu" }] };
   return {
     text: (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`,
-    buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
+    buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "checkout", title: "✅ Checkout" }, { id: "edit", title: "✏️ Edit quantity" }],
   };
 }
 
