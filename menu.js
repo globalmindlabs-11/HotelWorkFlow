@@ -516,7 +516,10 @@ const orderMsg = {
     text: `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nPay from any UPI app (GPay, PhonePe, Paytm) to:\nUPI ID: *${upiId}*\nName: ${payee}\n\nAfter paying, tap *✅ I've paid*.`,
     buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
   }),
-  waiting: (o) => ({ text: `🙏 Thank you! Your payment for order #${o.id} is being checked by the restaurant. You'll get a confirmation here in a few minutes.` }),
+  payOnline: (o) =>
+    `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nTap *Pay ₹${o.price}* below to pay with UPI (GPay, PhonePe, Paytm), card or net banking. Your order goes through automatically once the payment is done.\n\n⏳ The link works for 20 minutes.`,
+  rzpWait: (o) => ({ text: `No need to tell us. Once you pay with the *Pay ₹${o.price}* button for order #${o.id}, it's confirmed here automatically.` }),
+  waiting: (o) => ({ text: o.rzpPaid ? `🙏 Thank you! Order #${o.id} has gone to the restaurant. You'll get a confirmation here in a few minutes.` : `🙏 Thank you! Your payment for order #${o.id} is being checked by the restaurant. You'll get a confirmation here in a few minutes.` }),
   location: (o) => ({
     text: `🛵 *Delivery for order #${o.id}*\n\nTap *Send location* below and pick your delivery spot on the map (or share your current location).`,
     locationRequest: true,
@@ -536,8 +539,8 @@ const orderMsg = {
       (o.address ? `\n\nCurrent: ${o.address}` : ""),
   }),
   owner: (o) => ({
-    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.lines || o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
-      (o.location ? `\n📍 ${o.km ? o.km + " km away · " : ""}${o.address ? o.address + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
+    text: (o.test ? "🧪 *TEST ORDER: no real money was paid*\n" : "") + `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.lines || o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
+      (o.location ? `\n📍 ${o.km ? o.km + " km away · " : ""}${o.address ? o.address + "\n" : ""}${o.location}` : "") + (o.rzpPaid ? `\n\n✅ Paid online. Accept to start cooking, or reject (refund by hand).` : `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`),
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),
   confirmed: (o) => ({
@@ -552,7 +555,7 @@ const orderMsg = {
   }),
   // 20-second window after paying: the order waits before it reaches the kitchen.
   placed: (o, secs) => ({
-    text: `✅ *Order #${o.id} placed*\n${o.lines || o.dish}\n\n*Paid: ₹${o.price}* · ${o.mode}\n\n⏳ Changed your mind? Tap *Cancel* within ${secs} seconds.`,
+    text: (o.test ? "🧪 *TEST ORDER* (test payment, no real money)\n" : "") + `✅ *Order #${o.id} placed*\n${o.lines || o.dish}\n\n*Paid: ₹${o.price}* · ${o.mode}\n\n⏳ Changed your mind? Tap *Cancel* within ${secs} seconds.`,
     buttons: [{ id: `undo:${o.id}`, title: "❌ Cancel order" }],
   }),
   undone: (o) => ({ text: `Order #${o.id} cancelled. Your ₹${o.price} will be refunded to your UPI by the restaurant shortly.`,

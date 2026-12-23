@@ -14,6 +14,7 @@ const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, p
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
         PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", WABA_ID = "", CATALOG_ID = "", OPEN_TIME, CLOSE_TIME,
+        RAZORPAY_KEY_ID = "", RAZORPAY_KEY_SECRET = "", RAZORPAY_WEBHOOK_SECRET = "",
         RESTAURANT_PHONE = "", RESTAURANT_LAT = "12.8951011", RESTAURANT_LNG = "77.6094234", DELIVERY_KM = "5" } = process.env;
 if (OPEN_TIME) HOURS.open = OPEN_TIME;
 if (CLOSE_TIME) HOURS.close = CLOSE_TIME;
@@ -413,8 +414,84 @@ async function findBotNumber() {
   const r = await graph("GET", `${PHONE_NUMBER_ID}?fields=display_phone_number`).catch(() => null);
   if (r && r.out && r.out.display_phone_number) botNumber = r.out.display_phone_number.replace(/\D/g, "");
 }
+// ---------- Razorpay (on when RAZORPAY_KEY_ID / _SECRET / _WEBHOOK_SECRET are set on Render) ----------
+// The Pay button opens a Razorpay payment link for the exact amount. Razorpay tells the bot when it's paid
+// (webhook "payment_link.paid"), so the customer never has to tap "I've paid".
+const razorpayOn = !!(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET && RAZORPAY_WEBHOOK_SECRET);
+const rzpTest = RAZORPAY_KEY_ID.startsWith("rzp_test_"); // test keys: no real money, orders are marked TEST
+const seenEvents = new Set();
+async function razorpayLink(o) {
+  const n = (k, v) => [k, String(v || "").slice(0, 250)];
+  const body = {
+    amount: Math.round(o.price * 100), currency: "INR", accept_partial: false, reference_id: o.id,
+    description: `${RESTAURANT} order #${o.id}`.slice(0, 2048),
+    customer: { contact: "+" + o.from, ...(o.name ? { name: o.name.slice(0, 50) } : {}) },
+    notify: { sms: false, email: false }, reminder_enable: false,
+    expire_by: Math.floor(Date.now() / 1000) + 20 * 60, // Razorpay needs at least 15 minutes
+    ...(PUBLIC_URL ? { callback_url: `${PUBLIC_URL}/paid/${o.id}`, callback_method: "get" } : {}),
+    // Kept with the payment, so the order can be rebuilt if the bot restarted before the payment came in
+    notes: Object.fromEntries([n("order_id", o.id), n("from", o.from), n("name", o.name), n("mode", o.mode), n("price", o.price),
+      n("dish", o.dish), n("lines", o.lines), n("address", o.address), n("location", o.location), n("km", o.km || "")]),
+  };
+  try {
+    const res = await fetch("https://api.razorpay.com/v1/payment_links", { method: "POST",
+      headers: { Authorization: "Basic " + Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString("base64"), "Content-Type": "application/json" },
+      body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
+    const out = await res.json().catch(() => ({}));
+    if (!res.ok || !out.short_url) { console.error("Razorpay link failed:", res.status, JSON.stringify(out).slice(0, 300)); return null; }
+    o.rzpLinkId = out.id; return out.short_url;
+  } catch (e) { console.error("Razorpay error:", e.message); return null; }
+}
+async function razorpayEvent(raw, sig, eventId) {
+  const expected = crypto.createHmac("sha256", RAZORPAY_WEBHOOK_SECRET).update(raw).digest("hex");
+  if (!sig || sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return 401;
+  if (eventId && seenEvents.has(eventId)) return 200; // Razorpay retries: handle each event once
+  if (eventId) { seenEvents.add(eventId); if (seenEvents.size > 5000) seenEvents.clear(); }
+  let ev = {}; try { ev = JSON.parse(raw); } catch { return 400; }
+  const link = ev.payload?.payment_link?.entity || {}, pay = ev.payload?.payment?.entity || {};
+  const notes = link.notes || {}, id = String(link.reference_id || notes.order_id || "");
+  if (!id) return 200;
+  let o = orders.get(id);
+  if (!o && notes.from) { // the bot restarted after the link was sent: rebuild the order from the payment's notes
+    o = { id, from: String(notes.from), name: notes.name || "", mode: notes.mode || "Takeaway", price: Number(notes.price) || link.amount / 100,
+          dish: notes.dish || "", lines: notes.lines || "", address: notes.address || "", location: notes.location || "", km: Number(notes.km) || 0,
+          status: "awaiting_payment", created: new Date().toISOString(), rzpLinkId: link.id };
+    orders.set(id, o);
+  }
+  if (!o) return 200;
+  if (ev.event === "payment_link.paid") {
+    const paid = Number(link.amount_paid || pay.amount || 0);
+    if (paid < Math.round(o.price * 100)) { console.error("Razorpay: amount short for", id, paid); return 200; }
+    o.paymentId = pay.id || ""; o.rzpPaid = true;
+    if (rzpTest && !o.test) { o.test = true; o.dish = "[TEST] " + o.dish; } // shows in the sheet and the owner alert
+    if (o.status === "awaiting_payment") { awaitingLocation.delete(o.from); awaitingAddress.delete(o.from);
+      await markPaid(o.from, o, o.test ? "🧪 TEST payment (Razorpay test mode, no real money)" : `Paid online (Razorpay${o.paymentId ? " " + o.paymentId : ""})`); }
+    else if (["cancelled", "expired", "rejected"].includes(o.status)) { // paid after the order ended: refund by hand
+      await say(o.from, { text: `We received ₹${paid / 100} for order #${id}, but that order was already ${o.status}. The restaurant will refund it to you shortly.` });
+      if (owner) await say(owner, { text: `⚠️ ₹${paid / 100} was paid for order #${id}, which was already ${o.status}.\nRefund it to +${o.from} (Razorpay payment ${o.paymentId}).` });
+    }
+  } else if (ev.event === "payment_link.expired" || ev.event === "payment_link.cancelled") {
+    if (o.status === "awaiting_payment") { o.status = "expired"; awaitingLocation.delete(o.from); awaitingAddress.delete(o.from);
+      await say(o.from, { text: `⌛ The payment link for order #${id} has expired, so the order is cancelled.\n\nSend *Hi* any time to order again.` }); }
+  }
+  return 200;
+}
+function paidPage() {
+  const wa = botNumber ? `https://wa.me/${botNumber}` : "";
+  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Thank you</title>
+<style>body{font:17px system-ui;text-align:center;padding:50px 20px;color:#111}a{display:inline-block;background:#0a7d4f;color:#fff;padding:15px 28px;border-radius:30px;text-decoration:none;font-weight:600;margin-top:20px}</style></head>
+<body><h2>🙏 Thank you!</h2><p>Your payment is being confirmed. You'll get the update on WhatsApp in a moment.</p>${wa ? `<a href="${wa}">Back to WhatsApp</a><script>setTimeout(()=>{location.href=${JSON.stringify(wa)}},2500)</script>` : ""}</body></html>`;
+}
+
 async function askPayment(to, o) {
   lastOrder.set(to, o.id);
+  if (razorpayOn) {
+    const url = await razorpayLink(o);
+    if (url && await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+      type: "cta_url", body: { text: orderMsg.payOnline(o) },
+      action: { name: "cta_url", parameters: { display_text: `Pay ₹${o.price}`.slice(0, 20), url } } } })) return;
+    // Razorpay unreachable: fall back to the UPI payment below
+  }
   if (PUBLIC_URL && await payButton(to, o)) return;
   return say(to, orderMsg.pay(o, UPI_ID, UPI_NAME));
 }
@@ -569,6 +646,7 @@ async function handle(msg, name) {
   if (kind === "paid" || kind === "cancel") {
     const o = orders.get(a);
     if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
+    if (kind === "paid" && o.rzpLinkId) return say(from, orderMsg.rzpWait(o)); // Razorpay confirms it, not the button
     if (kind === "cancel") { o.status = "cancelled"; return say(from, orderMsg.cancelled(o)); }
     // "I've paid" goes straight to the owner. A UPI link can't report back, so the owner checks their UPI app.
     return markPaid(from, o, o.payOpened ? "Opened the UPI pay link, then tapped I've paid" : "Tapped I've paid");
@@ -577,6 +655,7 @@ async function handle(msg, name) {
   // Typed "paid" after paying by hand to the UPI ID
   if (["paid", "i paid", "i have paid", "payment done", "done"].includes(text.toLowerCase())) {
     const o = orders.get(lastOrder.get(from));
+    if (o && o.status === "awaiting_payment" && o.rzpLinkId) return say(from, orderMsg.rzpWait(o));
     if (o && o.status === "awaiting_payment") return markPaid(from, o, "Said they paid by hand to the UPI ID (typed paid)");
   }
 
@@ -680,6 +759,21 @@ http.createServer((req, res) => {
       });
       return;
     }
+  }
+
+  if (req.method === "POST" && url.pathname === "/razorpay") {
+    if (!razorpayOn) { res.writeHead(404); return res.end(); }
+    let raw = ""; req.on("data", (c) => { raw += c; if (raw.length > 1e6) req.destroy(); });
+    req.on("end", async () => {
+      let code = 500;
+      try { code = await razorpayEvent(raw, String(req.headers["x-razorpay-signature"] || ""), String(req.headers["x-razorpay-event-id"] || "")); }
+      catch (e) { console.error("Razorpay webhook error:", e); }
+      res.writeHead(code); res.end();
+    });
+    return;
+  }
+  if (req.method === "GET" && url.pathname.startsWith("/paid/")) {
+    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return res.end(paidPage());
   }
 
   if (req.method === "GET" && url.pathname.startsWith("/pay/")) {

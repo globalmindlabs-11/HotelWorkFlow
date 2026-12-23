@@ -25,7 +25,7 @@ function doPost(e) {
   // Default: an accepted order → one row on the Orders tab
   const sheet = ordersSheet();
   const when = Utilities.formatDate(new Date(d.accepted || Date.now()), TZ, "dd-MMM-yyyy HH:mm");
-  sheet.appendRow(["'" + d.id, when, d.name, "'+" + d.from, d.dish, d.price, d.mode, d.status === "Cancelled" ? "Cancelled" : "Paid", [d.address, d.location].filter(String).join("\n")]);
+  sheet.appendRow(["'" + d.id, when, d.name, "'+" + d.from, d.dish, d.price, d.mode, d.status === "Cancelled" ? "Cancelled" : d.test ? "TEST" : "Paid", [d.address, d.location].filter(String).join("\n")]);
   return ContentService.createTextOutput("ok");
 }
 
@@ -108,7 +108,7 @@ function readOrders() {
   const sheet = ordersSheet();
   if (sheet.getLastRow() < 2) return { ok: true, rows: [] };
   const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues();
-  return { ok: true, rows: rows.filter((r) => r[0] && String(r[7]) !== "Cancelled").map((r) => {
+  return { ok: true, rows: rows.filter((r) => r[0] && !["Cancelled", "TEST"].includes(String(r[7]))).map((r) => {
     let t = r[1];
     if (!(t instanceof Date)) { try { t = Utilities.parseDate(String(t), TZ, "dd-MMM-yyyy HH:mm"); } catch (err) { t = null; } }
     return { t: t ? t.getTime() : 0, amt: Number(String(r[5]).replace(/[^0-9.]/g, "")) || 0 };

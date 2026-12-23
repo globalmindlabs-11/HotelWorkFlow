@@ -133,6 +133,40 @@ To change the hours, add `OPEN_TIME` and `CLOSE_TIME` on Render in 24-hour form,
 
 Render's free plan puts the bot to sleep after 15 minutes with no messages. Waking up takes about a minute, and WhatsApp may wait a few more minutes before it tries again. The bot now pings itself every 10 minutes (through `PUBLIC_URL`) so it stays awake; one service running all month fits in Render's free 750 hours. As a backup, a free monitor such as UptimeRobot or cron-job.org can open `https://<your-bot>.onrender.com/health` every 10 minutes. Price and stock changes from the sheet are now read in the background, so a reply never waits for Google Sheets.
 
+## Razorpay: payment confirmed automatically (no "I've paid")
+
+With Razorpay keys on Render, the payment message has one **Pay ₹…** button that opens a Razorpay page for the exact amount (UPI, card, net banking). When the customer pays, Razorpay tells the bot, and the order goes straight on (20-second cancel window, then the owner's alert, marked "✅ Paid online"). Without the keys, the old UPI button and "I've paid" keep working. If Razorpay can't be reached, the bot falls back to the UPI button for that order.
+
+- The link works for 20 minutes. If it expires unpaid, the customer is told the order is cancelled.
+- A payment for an order that was already cancelled tells the owner to refund it.
+- Refunds (customer cancel within 20 seconds, owner Reject) are still done by hand: Razorpay Dashboard → Transactions → Payments → open the payment → **Issue Refund**. (Razorpay can refund automatically through its API; that is switched off.)
+- Every Razorpay event is checked with the webhook secret; a fake or repeated event is ignored. If the bot restarted after sending the link, the order is rebuilt from the payment's details.
+
+### Test mode (works before your business is approved)
+
+1. Sign in at dashboard.razorpay.com. At the top, switch the mode to **Test Mode**.
+2. Left menu → **Account & Settings** → **API Keys** → **Generate Test Key**. Copy the **Key Id** (starts with `rzp_test_`) and the **Key Secret** (shown only once) straight into Render (step 5). Don't paste them anywhere else.
+3. **Account & Settings** → **Webhooks** → **+ Add New Webhook**.
+   - Webhook URL: `https://hotelworkflow.onrender.com/razorpay`
+   - Secret: make up a long password and copy it (this is the webhook secret).
+   - Active events: tick **payment_link.paid**, **payment_link.expired**, **payment_link.cancelled**.
+   - Click **Create Webhook**.
+4. Render → your service → **Environment** → **Add Environment Variable**, three times:
+   - `RAZORPAY_KEY_ID` = the Key Id
+   - `RAZORPAY_KEY_SECRET` = the Key Secret
+   - `RAZORPAY_WEBHOOK_SECRET` = the secret you made up in step 3
+5. Click **Save, rebuild and deploy**.
+
+Test payments (no real money): on the Razorpay page pick **UPI** and type the UPI ID `success@razorpay` (or `failure@razorpay` to see a failed payment), or pick **Netbanking**, any bank, then **Success**. Scanning a QR or opening GPay/PhonePe doesn't work in test mode.
+
+With test keys every order is marked **🧪 TEST**: in the customer's message, the owner's alert, the dish column and the Status column of the sheet ("TEST"). TEST orders are left out of the sales report.
+
+### Going live (after Razorpay approves the business)
+
+1. In the dashboard switch to **Live Mode**, then **API Keys** → **Generate Live Key**.
+2. Add the webhook again in Live Mode (webhooks are separate per mode), same URL and events, with a new secret.
+3. On Render replace the three values with the live ones and click **Save, rebuild and deploy**. The TEST marks stop automatically.
+
 ## 20-second cancel after paying
 
 After the customer taps *I've paid* (or types *paid*), the bot sends "✅ Order #… placed" with a *❌ Cancel order* button. For 20 seconds the order is on hold: the owner gets nothing yet and nothing is written to the sheet.
