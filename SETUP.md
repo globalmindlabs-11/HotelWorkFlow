@@ -124,6 +124,10 @@ Orders are taken from **12 PM to 12 AM (midnight)** (India time) every day. Outs
 
 To change the hours, add `OPEN_TIME` and `CLOSE_TIME` on Render in 24-hour form, e.g. `11:30` and `22:45`. Closing after midnight works too (e.g. `01:00`).
 
+## Keeping replies fast
+
+Render's free plan puts the bot to sleep after 15 minutes with no messages. Waking up takes about a minute, and WhatsApp may wait a few more minutes before it tries again. The bot now pings itself every 10 minutes (through `PUBLIC_URL`) so it stays awake; one service running all month fits in Render's free 750 hours. As a backup, a free monitor such as UptimeRobot or cron-job.org can open `https://<your-bot>.onrender.com/health` every 10 minutes. Price and stock changes from the sheet are now read in the background, so a reply never waits for Google Sheets.
+
 ## Order numbers
 
 Order numbers are the India date and time of the order, then a 2-digit counter: `ddMMyyyyHHmmss` + `01`. An order at 11:07:10 PM on 21 Dec 2026 is **2112202623071001**; a second order in that same second is **2112202623071002**. The counter starts again at 01 every second. The sheet stores the number as text so Google Sheets doesn't round it.

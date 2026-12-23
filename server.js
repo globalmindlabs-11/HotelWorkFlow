@@ -540,7 +540,8 @@ const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "
 
 async function handle(msg, name) {
   const from = msg.from;
-  await loadMenu();
+  // Refresh prices/stock from the sheet in the background: the reply never waits for Google.
+  loadMenu().catch((e) => console.error("Menu refresh failed:", e.message));
   const tapped = msg.type === "interactive" ? (msg.interactive.button_reply || msg.interactive.list_reply || {}).id
     : msg.type === "button" ? msg.button?.payload : null; // carousel quick replies may arrive either way
   const text = msg.type === "text" ? msg.text.body.trim() : "";
@@ -716,6 +717,7 @@ function payPage(o) {
 http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
 
+
   if (req.method === "GET" && url.pathname === "/webhook") {
     const ok = url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === VERIFY_TOKEN;
     res.writeHead(ok ? 200 : 403);
@@ -786,5 +788,9 @@ http.createServer((req, res) => {
   console.log(`Listening on ${PORT}`);
   loadMenu(true).finally(() => { syncCatalog(); setupFlows(); ensureReportTemplate(); setProfilePhoto(); });
   setInterval(() => dailyReportTick().catch((e) => console.error("Daily report:", e.message)), 5 * 60000);
+  // Render's free plan puts the bot to sleep after 15 idle minutes, and waking it makes the first "Hi" slow.
+  // Pinging our own public address every 10 minutes keeps it awake (set KEEP_AWAKE=off to stop this).
+  if (PUBLIC_URL && process.env.KEEP_AWAKE !== "off")
+    setInterval(() => fetch(`${PUBLIC_URL}/health`, { signal: AbortSignal.timeout(10000) }).catch(() => {}), 10 * 60000);
 });
 if (process.env.NODE_ENV === "test") global.__bot = { dailyReportTick, sendMissedReports }; // used by the local tests only
