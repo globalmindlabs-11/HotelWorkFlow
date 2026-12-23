@@ -346,7 +346,7 @@ function cartScreen(cart, head) {
     // The server sends this with one "Edit cart / Checkout" link button (the − / + page).
     // WhatsApp can't mix a link button with reply buttons; these buttons are only the fallback.
     cartPage: true,
-    hint: "Tap *Review My Catch* to change quantities with − / + and check out. Or type *checkout* to order as it is, *clear* to empty the cart.",
+    hint: "Tap *Review My Yum List* to change quantities with − / + and check out. Or type *checkout* to order as it is, *clear* to empty the cart.",
     buttons: [{ id: "editcart", title: "✏️ Edit cart" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
   };
 }
