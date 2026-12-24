@@ -14,13 +14,22 @@ const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, p
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
         PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", WABA_ID = "", CATALOG_ID = "", OPEN_TIME, CLOSE_TIME,
-        RESTAURANT_PHONE = "" } = process.env;
+        ADMIN_NUMBER = "", RESTAURANT_PHONE = "", RESTAURANT_LAT = "12.8951011", RESTAURANT_LNG = "77.6094234", DELIVERY_KM = "5" } = process.env;
 if (OPEN_TIME) HOURS.open = OPEN_TIME;
 if (CLOSE_TIME) HOURS.close = CLOSE_TIME;
 const PORT = process.env.PORT || 3000;
 const GRAPH = "https://graph.facebook.com/v21.0";
 const owner = OWNER_NUMBER.replace(/\D/g, "");
+const admin = ADMIN_NUMBER.replace(/\D/g, ""); // gets sales reports with customer details (no Accept / Reject)
 const callNumber = RESTAURANT_PHONE.replace(/\D/g, "") || owner; // shown when a cancel comes too late
+// Delivery area: the restaurant's Google Maps pin and radius (change with RESTAURANT_LAT / RESTAURANT_LNG / DELIVERY_KM on Render)
+const shop = RESTAURANT_LAT && RESTAURANT_LNG ? { lat: +RESTAURANT_LAT, lng: +RESTAURANT_LNG } : null;
+const maxKm = Number(DELIVERY_KM) || 5;
+function kmFromShop(lat, lng) { // straight-line distance (haversine)
+  const r = (x) => (x * Math.PI) / 180, dLat = r(lat - shop.lat), dLng = r(lng - shop.lng);
+  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(shop.lat)) * Math.cos(r(lat)) * Math.sin(dLng / 2) ** 2;
+  return 12742 * Math.asin(Math.sqrt(h));
+}
 const UNDO_MS = Number(process.env.UNDO_SECONDS || UNDO_SECS) * 1000;
 
 // Orders live in memory: fine for a demo. A restart clears unfinished orders (accepted ones are in the sheet).
@@ -69,7 +78,8 @@ async function graph(method, pathq, body) {
   return { ok: res.ok, out };
 }
 async function setupFlows() {
-  if (!WABA_ID) { console.log("WABA_ID not set: categories use photo cards + 'How many?' instead of the quantity form."); return; }
+  // Quantity forms need Meta business verification, so they are only tried with FORMS=on (WABA_ID alone is used for the report template)
+  if (!WABA_ID || process.env.FORMS !== "on") { console.log("Quantity forms off (set WABA_ID and FORMS=on after business verification)."); return; }
   try {
     const list = await graph("GET", `${WABA_ID}/flows?fields=id,name,status&limit=200`);
     if (!list.ok) console.error("Could not list WhatsApp Flows (will try to create them anyway):", JSON.stringify(list.out).slice(0, 300));
@@ -211,8 +221,10 @@ async function saveToSheet(o) {
 // ---------- Dish availability (owner control, saved in the sheet's "Menu" tab) ----------
 // The sheet keeps it across restarts; edits made in the sheet are picked up within a minute.
 let menuLoadedAt = 0;
+let sheetV2 = false; // the pasted apps-script.gs knows "flag" / "getflag" (an older one would add them as order rows)
 async function sheetCall(body) {
   if (!SHEET_WEBHOOK_URL) return null;
+  if ((body.action === "flag" || body.action === "getflag") && !sheetV2) return null;
   try {
     const res = await fetch(SHEET_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ secret: SHEET_SECRET, ...body }), signal: AbortSignal.timeout(10000) });
@@ -268,7 +280,8 @@ async function salesReport() {
   const day0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - IST;
   const week0 = day0 - ((now.getUTCDay() + 6) % 7) * 86400000;
   const month0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - IST;
-  const sum = (from) => { const r = res.rows.filter((x) => x.t >= from); return [r.length, r.reduce((s, x) => s + x.amt, 0)]; };
+  const paidRows = res.rows.filter((x) => !x.status || x.status === "Paid");
+  const sum = (from) => { const r = paidRows.filter((x) => x.t >= from); return [r.length, r.reduce((s, x) => s + x.amt, 0)]; };
   const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
   const line = (label, [n, amt]) => `${label}: *${n}* order${n === 1 ? "" : "s"} · *${inr(amt)}*`;
   const monthName = now.toLocaleString("en-IN", { month: "long", timeZone: "UTC" });
@@ -281,12 +294,134 @@ async function salesReport() {
   };
 }
 
+// ---------- WhatsApp profile photo (the banner at the top of the catalog) ----------
+// Uses images/profile.jpg (or .png) if you add one, else PROFILE_PHOTO_URL, else a seafood thali photo
+// (Unsplash licence: free for commercial use). Uploaded once per photo; the sheet remembers it. PROFILE_PHOTO=off skips it.
+const DEFAULT_PROFILE_PHOTO = "https://images.unsplash.com/photo-1786227905994-235e1799292e?w=640&h=640&fit=crop&fm=jpg&q=85";
+async function setProfilePhoto() {
+  if (process.env.PROFILE_PHOTO === "off" || !WHATSAPP_TOKEN || !PHONE_NUMBER_ID) return;
+  try {
+    let bytes, type = "image/jpeg";
+    const local = ["jpg", "jpeg", "png"].map((e) => path.join(IMG_DIR, `profile.${e}`)).find((f) => fs.existsSync(f));
+    if (local) { bytes = fs.readFileSync(local); if (local.endsWith(".png")) type = "image/png"; }
+    else {
+      const r = await fetch(process.env.PROFILE_PHOTO_URL || DEFAULT_PROFILE_PHOTO, { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) return console.error("Profile photo: could not download it:", r.status);
+      bytes = Buffer.from(await r.arrayBuffer()); type = r.headers.get("content-type") || type;
+    }
+    const key = "profile:" + crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+    const done = await sheetCall({ action: "getflag", key });
+    if (done && done.was) return;
+    let appId = process.env.META_APP_ID;
+    if (!appId) { const a = await graph("GET", "app"); appId = a.ok && a.out.id; }
+    if (!appId) return console.error("Profile photo: couldn't find the Meta app id (add META_APP_ID on Render).");
+    const up = await graph("POST", `${appId}/uploads?file_name=profile&file_length=${bytes.length}&file_type=${encodeURIComponent(type)}`);
+    if (!up.ok || !up.out.id) return console.error("Profile photo: upload session refused:", JSON.stringify(up.out).slice(0, 200));
+    const res = await fetch(`${GRAPH}/${up.out.id}`, { method: "POST", headers: { Authorization: `OAuth ${WHATSAPP_TOKEN}`, file_offset: "0" }, body: bytes });
+    const h = (await res.json().catch(() => ({}))).h;
+    if (!h) return console.error("Profile photo: upload failed:", res.status);
+    const set = await graph("POST", `${PHONE_NUMBER_ID}/whatsapp_business_profile`, { messaging_product: "whatsapp", profile_picture_handle: h });
+    if (!set.ok) return console.error("Profile photo: WhatsApp refused it:", JSON.stringify(set.out).slice(0, 200));
+    await sheetCall({ action: "flag", key });
+    console.log("Profile photo set on WhatsApp.");
+  } catch (e) { console.error("Profile photo error:", e.message); }
+}
+
+// ---------- Admin report (ADMIN_NUMBER): totals plus every order with the customer's details ----------
+const IST_MS = 330 * 60000;
+const toMinutes = (hm) => { const [h, m] = String(hm).split(":").map(Number); return h * 60 + (m || 0); };
+const istDayStart = (ms) => { const d = new Date(ms + IST_MS); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - IST_MS; };
+const fmtIST = (ms, withTime) => new Date(ms + IST_MS).toLocaleString("en-IN", { day: "numeric", month: "short", year: withTime ? undefined : "numeric",
+  ...(withTime ? { hour: "numeric", minute: "2-digit", hour12: true } : {}), timeZone: "UTC" });
+function reportPeriod(word, now = Date.now()) {
+  const day0 = istDayStart(now), d = new Date(now + IST_MS);
+  if (/yest/.test(word)) return { from: day0 - 86400000, to: day0, label: `Yesterday (${fmtIST(day0 - 86400000)})` };
+  if (/week/.test(word)) return { from: day0 - ((d.getUTCDay() + 6) % 7) * 86400000, to: now + 1, label: "This week (from Monday)" };
+  if (/month/.test(word)) return { from: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - IST_MS, to: now + 1,
+    label: d.toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }) };
+  return { from: day0, to: now + 1, label: `Today (${fmtIST(day0)})` };
+}
+// Returns a list of message texts (each under WhatsApp's 4,096-character limit), or null if the sheet can't be read
+async function adminReport(period) {
+  const res = await sheetCall({ action: "report" });
+  if (!res || !res.ok) return null;
+  const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
+  const rows = res.rows.filter((x) => x.t >= period.from && x.t < period.to).sort((a, b) => a.t - b.t);
+  const paid = rows.filter((x) => !x.status || x.status === "Paid"), other = rows.filter((x) => x.status && x.status !== "Paid");
+  const total = paid.reduce((t, x) => t + x.amt, 0);
+  const head = `📊 *Sales report: ${period.label}*\n\n✅ Orders: *${paid.length}*\n💰 Total paid: *${inr(total)}*` +
+    (paid.length ? `\n📈 Average: ${inr(total / paid.length)}` : "") +
+    (other.length ? `\n➖ Not counted: ${other.length} (${[...new Set(other.map((x) => x.status))].join(", ")})` : "") +
+    (paid.length ? "\n\n🧾 *Orders and customers*" : "\n\nNo paid orders in this period.");
+  const blocks = paid.map((x, i) => `*${i + 1}. #${x.id.replace(/^'/, "")}* · ${fmtIST(x.t, true)}\n👤 ${x.name || "Customer"} · ${x.phone.replace(/^'/, "")}\n🍽️ ${x.dish}\n💰 ${inr(x.amt)} · ${x.mode}` +
+    (x.addr ? `\n📍 ${x.addr.replace(/\n/g, " · ")}` : ""));
+  if (other.length) blocks.push("➖ *Not counted*\n" + other.map((x) => `#${x.id.replace(/^'/, "")} · ${x.status} · ${inr(x.amt)} · ${x.name || ""} ${x.phone.replace(/^'/, "")}`).join("\n"));
+  const msgs = [head];
+  for (const b of blocks) { const last = msgs.length - 1;
+    if ((msgs[last] + "\n\n" + b).length > 3800) msgs.push(b.slice(0, 3800)); else msgs[last] += "\n\n" + b; }
+  msgs[msgs.length - 1] += "\n\nType *report*, *report yesterday*, *report week* or *report month*.";
+  return { msgs, count: paid.length, total: inr(total) };
+}
+async function sendAdminReport(to, period) {
+  const r = await adminReport(period);
+  if (!r) return say(to, { text: "⚠️ Couldn't read the orders sheet. If you just updated apps-script.gs, deploy it as a *New version*." });
+  let ok = true; for (const m of r.msgs) ok = (await send({ messaging_product: "whatsapp", to, type: "text", text: { body: m } })) && ok;
+  return ok ? r : null;
+}
+// Daily report to the admin, 15 minutes after closing time. Sent once per day: the sheet remembers it across restarts.
+// WhatsApp only delivers ordinary messages within 24 hours of the admin's last message, so if it can't be delivered,
+// a short approved template goes out instead (if Meta approved it), and the full report follows the admin's next message.
+// Daily reports that were due but not delivered (last 2 days), sent when the admin writes to the bot
+async function sendMissedReports(now = Date.now()) {
+  if (!SHEET_WEBHOOK_URL) return;
+  const openM = toMinutes(HOURS.open), closeRaw = toMinutes(HOURS.close), closeM = closeRaw <= openM ? closeRaw + 1440 : closeRaw;
+  for (const back of [2, 1, 0]) {
+    const day = istDayStart(now) - back * 86400000, due = day + (closeM + 15) * 60000;
+    if (now < due) continue;
+    const date = new Date(day + IST_MS).toISOString().slice(0, 10);
+    const tried = await sheetCall({ action: "getflag", key: "daily:" + date });
+    if (!tried || !tried.ok || !tried.was) continue;
+    const done = await sheetCall({ action: "flag", key: "delivered:" + date });
+    if (!done || !done.ok || done.was) continue;
+    await sendAdminReport(admin, { from: day + openM * 60000, to: due, label: `${fmtIST(day)} (daily)` });
+  }
+}
+const REPORT_TEMPLATE = "daily_sales_report";
+async function ensureReportTemplate() {
+  if (!admin || !WABA_ID) return;
+  const have = await graph("GET", `${WABA_ID}/message_templates?name=${REPORT_TEMPLATE}`).catch(() => null);
+  if (have && have.ok && (have.out.data || []).length) return;
+  const r = await graph("POST", `${WABA_ID}/message_templates`, { name: REPORT_TEMPLATE, language: "en", category: "UTILITY",
+    components: [{ type: "BODY", text: "Daily sales report for {{1}}: {{2}} paid orders, total {{3}}. Reply report to see each order with the customer details.",
+      example: { body_text: [["23 Dec 2026", "12", "₹8,450"]] } }] }).catch(() => null);
+  console.log(r && r.ok ? "Daily report template sent to Meta for approval." : "Could not create the daily report template:", r && !r.ok ? JSON.stringify(r.out).slice(0, 200) : "");
+}
+async function dailyReportTick(now = Date.now()) {
+  if (!admin || !SHEET_WEBHOOK_URL) return;
+  const openM = toMinutes(HOURS.open), closeRaw = toMinutes(HOURS.close), closeM = closeRaw <= openM ? closeRaw + 1440 : closeRaw;
+  for (const back of [1, 0]) {
+    const day = istDayStart(now) - back * 86400000, due = day + (closeM + 15) * 60000;
+    if (now < due || now - due > 12 * 3600000) continue; // only a report that fell due in the last 12 hours
+    const key = "daily:" + new Date(day + IST_MS).toISOString().slice(0, 10);
+    const f = await sheetCall({ action: "flag", key });
+    if (!f || !f.ok || f.was) continue; // already sent (or the sheet can't remember it yet)
+    const period = { from: day + openM * 60000, to: due, label: `${fmtIST(day)} (daily)` };
+    const r = await sendAdminReport(admin, period);
+    if (r) { await sheetCall({ action: "flag", key: "delivered:" + key.slice(6) }); continue; }
+    // Not delivered: it goes out the next time the admin writes (remembered in the sheet, so a restart doesn't lose it)
+    const sum = await adminReport(period);
+    if (sum) await send({ messaging_product: "whatsapp", to: admin, type: "template", template: { name: REPORT_TEMPLATE, language: { code: "en" },
+      components: [{ type: "body", parameters: [{ type: "text", text: fmtIST(day) }, { type: "text", text: String(sum.count) }, { type: "text", text: sum.total }] }] } });
+  }
+}
+
 async function loadMenu(force) {
   if (!force && Date.now() - menuLoadedAt < 60000) return;
   menuLoadedAt = Date.now();
   const res = await sheetCall({ action: "menu",
     dishes: allDishes().map((d) => ({ id: d.id, name: d.name, category: d.id.split("_")[0], price: d.price })) });
   if (!res || !Array.isArray(res.rows)) return console.error("Menu tab not readable (update apps-script.gs?):", String(res).slice(0, 120));
+  if (res.v >= 2) sheetV2 = true; else if (!sheetV2) console.error("apps-script.gs is an older version: paste the new one so the daily report and profile photo can remember what they did.");
   const changed = [];
   for (const r of res.rows) {
     const d = findDish(String(r.id || "")); if (!d) continue;
@@ -403,6 +538,12 @@ async function handle(msg, name) {
   const text = msg.type === "text" ? msg.text.body.trim() : "";
   const [kind, a, b] = (tapped || "").split(":");
 
+  // Admin: reports with customer details (only this number gets them)
+  if (admin && from === admin) {
+    await sendMissedReports().catch((e) => console.error("Missed reports:", e.message));
+    const m = text.toLowerCase().trim().match(/^(report|reports|sales|summary)\b\s*(.*)$/);
+    if (m || kind === "report") return sendAdminReport(admin, reportPeriod(m ? m[2] : ""));
+  }
   // Owner taps Accept / Reject
   if (owner && from === owner && (kind === "accept" || kind === "reject")) {
     const o = orders.get(a);
@@ -433,7 +574,7 @@ async function handle(msg, name) {
 
   // Outside opening hours: customers get the "not accepting orders" message.
   // An order that's already under way (paying, sharing the location) can still finish.
-  const finishing = ["paid", "cancel", "undo", "addr_ok", "addr_edit", "contact"].includes(kind)
+  const finishing = ["paid", "cancel", "undo", "relocate", "totake", "farcancel", "addr_ok", "addr_edit", "contact"].includes(kind)
     || awaitingLocation.has(from) || awaitingAddress.has(from) || /^(paid|i paid|i have paid|payment done|done)$/i.test(text);
   if (from !== owner && !isOpen() && !finishing) return say(from, closedScreen());
 
@@ -471,11 +612,31 @@ async function handle(msg, name) {
   if (locId && msg.type === "location") {
     const o = orders.get(locId); awaitingLocation.delete(from);
     const l = msg.location;
+    if (shop) {
+      const km = kmFromShop(+l.latitude, +l.longitude); o.km = Math.round(km * 10) / 10;
+      if (km > maxKm) return say(from, orderMsg.tooFar(o, km, maxKm)); // no address or payment step
+    }
     o.location = mapsLink(l.latitude, l.longitude);
     o.address = [l.name, l.address].filter(Boolean).join(", ") || await reverseGeocode(l.latitude, l.longitude) || "";
     return say(from, orderMsg.confirmAddress(o));
   }
   if (locId && !tapped && !GREETINGS.includes(text.toLowerCase())) return say(from, orderMsg.location(orders.get(locId)));
+
+  // Pin outside the delivery area: another location, switch to Takeaway, or cancel
+  if (["relocate", "totake", "farcancel"].includes(kind)) {
+    const o = orders.get(a);
+    if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
+    if (kind === "relocate") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
+    awaitingLocation.delete(from);
+    if (kind === "totake") { o.mode = "Takeaway"; o.location = ""; o.address = ""; return askPayment(from, o); }
+    o.status = "cancelled"; // the cart was emptied when the order was made, so nothing carries over
+    return say(from, orderMsg.farCancelled(o, maxKm));
+  }
+  // Typed "location" while correcting the address: share a new pin instead
+  if (awaitingAddress.has(from) && /^(location|send location|pin)$/i.test(text)) {
+    const o = orders.get(awaitingAddress.get(from)); awaitingAddress.delete(from);
+    if (o && o.status === "awaiting_payment") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
+  }
 
   // Confirm or update the address
   if (kind === "addr_ok" || kind === "addr_edit") {
@@ -602,4 +763,9 @@ http.createServer((req, res) => {
   }
 
   res.writeHead(200); res.end("Coastal Vaibhava bot is running");
-}).listen(PORT, () => { console.log(`Listening on ${PORT}`); loadMenu(true).finally(() => { syncCatalog(); setupFlows(); }); });
+}).listen(PORT, () => {
+  console.log(`Listening on ${PORT}`);
+  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); ensureReportTemplate(); setProfilePhoto(); });
+  setInterval(() => dailyReportTick().catch((e) => console.error("Daily report:", e.message)), 5 * 60000);
+});
+if (process.env.NODE_ENV === "test") global.__bot = { dailyReportTick, sendMissedReports }; // used by the local tests only

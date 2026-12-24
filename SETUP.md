@@ -122,7 +122,7 @@ Without `CATALOG_ID`, the bot uses the photo cards, *How many?*, and typed order
 Customers can type their order in one message, e.g. **2 prawns ghee roast, 1 neer dosa** or **crab sukka x2 and 3 chicken biryani**. Part of a name is enough. If it matches several dishes (e.g. just "biryani"), the bot lists them and asks for the full name. Not Available dishes are left out with a note. The photo cards' **➕ Add to cart** still asks *How many?* for one dish.
 
 ## Optional later: quantity form (WhatsApp Flow)
-The code can also open a quantity form inside WhatsApp (set `WABA_ID` on Render). Meta only allows it once the business passes its integrity checks, which usually means **Business verification** (Business settings > Security Centre). Until then Meta answers "Blocked by Integrity" and the bot quietly uses the photo cards and typed orders instead. Leave `WABA_ID` unset until the business is verified.
+The code can also open a quantity form inside WhatsApp (set `WABA_ID` and `FORMS` = `on` on Render). Meta only allows it once the business passes its integrity checks, which usually means **Business verification** (Business settings > Security Centre). Until then Meta answers "Blocked by Integrity" and the bot quietly uses the photo cards and typed orders instead. Leave `FORMS` unset until the business is verified. (`WABA_ID` alone is fine: it's used for the admin's daily report template.)
 
 ## Opening hours
 Orders are taken from **12 PM to 12 AM (midnight)** (India time) every day. Outside those hours customers get: *"Currently the restaurant is not accepting orders, as it's outside our working hours. We take orders every day from 12 PM to 12 AM."* An order that's already being paid or delivered can still finish, and the owner's commands always work.
@@ -142,6 +142,15 @@ The phone number in that last message is `OWNER_NUMBER`. To show a different num
 ## Order numbers
 
 Order numbers are the India date and time of the order, then a 2-digit counter: `ddMMyyyyHHmmss` + `01`. An order at 11:07:10 PM on 21 Dec 2026 is **2112202623071001**; a second order in that same second is **2112202623071002**. The counter starts again at 01 every second. The sheet stores the number as text so Google Sheets doesn't round it.
+
+## Catalog banner and button
+- The grey banner at the top of the catalog is the WhatsApp **profile photo** and **display name** of the bot's number. The bot sets the photo itself when it starts: `images/profile.jpg` if you add one to the repo, else `PROFILE_PHOTO_URL` on Render, else a seafood thali photo (Unsplash, free for commercial use). It does this once per photo (needs the new apps-script.gs to remember it). The Render log says "Profile photo set on WhatsApp." or why it couldn't. By hand instead: business.facebook.com → **WhatsApp Manager** → **Account tools → Phone numbers** → click the number → **Profile** → **Profile picture** → upload a square photo (640×640 or bigger) → **Save**. The name can be changed there too (Meta reviews it), but not hidden.
+
+## Delivery area (5 km)
+
+Delivery is only for map pins within 5 km (straight line) of the restaurant's Google Maps pin (12.8951011, 77.6094234). A pin farther away gets "Sorry, that location is about 8.9 km away" with three buttons: 📍 Other location, 🥡 Takeaway, ❌ Cancel (a short "order cancelled" message; the cart is empty). No address or payment step is shown for it. A typed address only corrects the text (flat number, landmark); delivery always goes to the pin. The owner's order alert shows how far away the pin is.
+
+To change it, add on Render: `DELIVERY_KM` (e.g. `7`), or `RESTAURANT_LAT` / `RESTAURANT_LNG` for a different pin.
 
 ## Delivery minimum
 Delivery is only offered when the cart total is ₹500 or more. Below that, the customer is told how much more to add, or can pick Takeaway or Dine-in. Change `MIN_DELIVERY` in `menu.js` to move the limit. In the Google Sheet, the Dish column lists every dish with its quantity, e.g. `2 × Crab Sukka, 1 × Neer Dosa (4 pcs)`, and Amount is the total.
@@ -182,6 +191,21 @@ The owner can do the same from WhatsApp, and it writes into the same cells:
 | `discount 10% 2000` / `discount 200 2000` | Discount for today only |
 | `discount off` | Stops today's discount |
 | `discount` | Shows today's discount |
+
+## Admin reports (ADMIN_NUMBER)
+
+A second number, separate from the owner, that gets sales reports with customer details. It never gets Accept / Reject alerts. Without `ADMIN_NUMBER` nothing changes.
+
+- The admin types **report** (today), **report yesterday**, **report week** or **report month**. The reply has the number of paid orders, the total and average, then every order: order number, time, customer name and phone, dishes, amount, Dine-in / Takeaway / Delivery and the delivery address with map link. Cancelled and TEST orders are listed separately and not counted. Long reports come in several messages.
+- **Daily report:** 15 minutes after closing time (12:15 AM with the current hours) the admin gets that day's report by itself. It is sent once a day, even if the bot restarts (the sheet remembers it).
+- WhatsApp delivers ordinary messages only within 24 hours of the admin's last message to the bot. If the daily report can't be delivered, a short approved message ("Daily sales report for 23 Dec: 12 paid orders, total ₹8,450. Reply report…") goes out instead, and the full report follows as soon as the admin sends anything (remembered in the sheet, so a restart doesn't lose it; up to 2 days back). The bot creates that message template itself (`daily_sales_report`) and Meta usually approves it within minutes to a few hours; see WhatsApp Manager → Message templates. Each such template message costs a small Meta fee.
+- Customer details go only to `ADMIN_NUMBER` (and the owner's own `report` stays a summary). Anyone else typing *report* gets nothing.
+
+Set it up:
+1. Render → your service → **Environment** → **Add Environment Variable**: `ADMIN_NUMBER` = the number with country code, digits only (e.g. `919876543210`). Also check `WABA_ID` is there (your WhatsApp Business Account ID, `1706928624119726`; it lets the bot create the daily report template). → **Save, rebuild and deploy**.
+2. While you use Meta's test number: developers.facebook.com → your app → **WhatsApp** → **API Setup** → under **To**, **Manage phone number list** → add the admin number → enter the code WhatsApp sends to it.
+3. Paste the new `apps-script.gs` into the sheet (Extensions → Apps Script). **Keep your own SECRET word** on the `const SECRET = ...` line (the one that matches `SHEET_SECRET` on Render). Save → **Deploy** → **Manage deployments** → ✏️ → Version: **New version** → **Deploy**.
+4. From the admin phone, send **hi** to the bot once (this opens the 24-hour window), then **report**.
 
 ## Owner: sales report
 From the owner's WhatsApp, send **report**. The bot replies with the number of accepted orders and the total amount for **today**, **this week** (from Monday), **this month** and **all time**, counted from the Google Sheet (India time). Tap **🔄 Refresh** for fresh numbers.

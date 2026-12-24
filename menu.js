@@ -430,6 +430,7 @@ function newOrder(cart, modeKey, from, name) {
   const sub = o.price, off = discountFor(sub);
   if (off) { o.subtotal = sub; o.discount = off; o.price = sub - off;
     o.lines += `\nSubtotal ₹${sub} · Discount −₹${off}`; o.dish += ` (discount −₹${off})`; }
+  o.items = { ...cart }; // kept so the cart can come back if the order is called off before paying
   for (const k of Object.keys(cart)) delete cart[k];
   return o;
 }
@@ -456,13 +457,19 @@ const orderMsg = {
     text: `📍 *Delivery address*\n${o.address || "(no street address found for this pin)"}\n\n🗺️ ${o.location}\n\nIs this address correct?`,
     buttons: [{ id: `addr_ok:${o.id}`, title: "✅ Confirm" }, { id: `addr_edit:${o.id}`, title: "✏️ Update address" }],
   }),
+  // Delivery area check (pin farther than the delivery radius)
+  tooFar: (o, km, maxKm) => ({
+    text: `😔 Sorry, that location is about *${km.toFixed(1)} km* away. We deliver within *${maxKm} km* of the restaurant.\n\nYou can send a different location, pick it up yourself (Takeaway), or cancel.`,
+    buttons: [{ id: `relocate:${o.id}`, title: "📍 Other location" }, { id: `totake:${o.id}`, title: "🥡 Takeaway" }, { id: `farcancel:${o.id}`, title: "❌ Cancel" }],
+  }),
+  farCancelled: (o, maxKm) => ({ text: `❌ Order #${o.id} is cancelled, as your location is outside our ${maxKm} km delivery area.\n\nSend *Hi* any time to order again.` }),
   typeAddress: (o) => ({
-    text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.` +
+    text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.\n(We deliver to the pin you shared on the map. For a different place, tap *Send location* again by typing *location*.)` +
       (o.address ? `\n\nCurrent: ${o.address}` : ""),
   }),
   owner: (o) => ({
     text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.lines || o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
-      (o.location ? `\n📍 ${o.address ? o.address + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
+      (o.location ? `\n📍 ${o.km ? o.km + " km away · " : ""}${o.address ? o.address + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),
   confirmed: (o) => ({
