@@ -471,7 +471,7 @@ const orderMsg = {
     locationRequest: true,
   }),
   confirmAddress: (o) => ({
-    text: `📍 *Delivery address*\n${o.address || "(no street address found for this pin)"}\n\n🗺️ ${o.location}\n\nIs this address correct?`,
+    text: `📍 *Delivery address*\n${o.address || "(no street address found for this pin)"}` + (o.location ? `\n\n🗺️ ${o.location}` : "") + `\n\nIs this address correct?`,
     buttons: [{ id: `addr_ok:${o.id}`, title: "✅ Confirm" }, { id: `addr_edit:${o.id}`, title: "✏️ Update address" }],
   }),
   // Delivery area check (pin farther than the delivery radius)
@@ -481,12 +481,13 @@ const orderMsg = {
   }),
   farCancelled: (o, maxKm) => ({ text: `❌ Order #${o.id} is cancelled, as your location is outside our ${maxKm} km delivery area.\n\nSend *Hi* any time to order again.` }),
   typeAddress: (o) => ({
-    text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.\n(We deliver to the pin you shared on the map. For a different place, tap *Send location* again by typing *location*.)` +
+    text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.\n(To share a map pin instead, type *location*.)` +
       (o.address ? `\n\nCurrent: ${o.address}` : ""),
   }),
   owner: (o) => ({
     text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.lines || o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
-      (o.location ? `\n📍 ${o.km ? o.km + " km away · " : ""}${o.address ? o.address + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
+      (o.typedAddr ? `\n📍 ${o.address}\n⚠️ Address typed by the customer (no map pin, distance not checked)` :
+       (o.location ? `\n📍 ${o.km ? o.km + " km away · " : ""}${o.address ? o.address + "\n" : ""}${o.location}` : "")) + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),
   confirmed: (o) => ({

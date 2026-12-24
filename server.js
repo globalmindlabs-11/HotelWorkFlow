@@ -223,7 +223,7 @@ async function saveToSheet(o) {
   if (!SHEET_WEBHOOK_URL) { console.log("SHEET_WEBHOOK_URL not set; order not saved:", o.id); return false; }
   try {
     const res = await fetch(SHEET_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ secret: SHEET_SECRET, ...o }) });
+      body: JSON.stringify({ secret: SHEET_SECRET, ...o, ...(o.typedAddr ? { address: `${o.address} (typed by customer, no map pin)`, location: "" } : {}) }) });
     const out = await res.text();
     if (!res.ok || !out.includes("ok")) { console.error("Sheet failed:", res.status, out.slice(0, 200)); return false; }
     return true;
@@ -632,7 +632,7 @@ async function handle(msg, name) {
       const km = kmFromShop(+l.latitude, +l.longitude); o.km = Math.round(km * 10) / 10;
       if (km > maxKm) return say(from, orderMsg.tooFar(o, km, maxKm)); // no address or payment step
     }
-    o.location = mapsLink(l.latitude, l.longitude);
+    o.location = mapsLink(l.latitude, l.longitude); o.typedAddr = false;
     o.address = [l.name, l.address].filter(Boolean).join(", ") || await reverseGeocode(l.latitude, l.longitude) || "";
     return say(from, orderMsg.confirmAddress(o));
   }
@@ -665,7 +665,8 @@ async function handle(msg, name) {
   const addrId = awaitingAddress.get(from);
   if (addrId && text && !tapped && !GREETINGS.includes(text.toLowerCase())) {
     const o = orders.get(addrId); awaitingAddress.delete(from);
-    o.address = text.slice(0, 300);
+    // A typed address replaces the pin: the old map link would send the rider to the wrong place
+    o.address = text.slice(0, 300); o.location = ""; o.km = 0; o.typedAddr = true;
     return say(from, orderMsg.confirmAddress(o));
   }
   if (kind === "undo") {
