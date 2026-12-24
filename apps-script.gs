@@ -24,6 +24,8 @@ function doPost(e) {
   if (d.action === "flag") return json(flag(d.key)); // daily report: sent once, even if the bot restarts
   if (d.action === "getflag") return json({ ok: true, was: PropertiesService.getScriptProperties().getProperty("flag:" + d.key) === "1" });
 
+  if (d.action) return json({ ok: false, error: "unknown action" }); // never turn an unknown request into an order row
+
   // Default: an accepted order → one row on the Orders tab
   const sheet = ordersSheet();
   const when = Utilities.formatDate(new Date(d.accepted || Date.now()), TZ, "dd-MMM-yyyy HH:mm");
@@ -73,7 +75,7 @@ function readMenu(dishes) {
     sh.getRange(2, 5, sh.getLastRow() - 1, 1).setDataValidation(rule);
   }
   const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
-  return { ok: true, rows: rows.filter((r) => r[0]).map((r) => ({ id: String(r[0]), price: r[3], available: String(r[4]) })), discount: readDiscount(sh) };
+  return { ok: true, rows: rows.filter((r) => r[0]).map((r) => ({ id: String(r[0]), price: r[3], available: String(r[4]) })), discount: readDiscount(sh), v: 2 };
 }
 function readDiscount(sh) {
   const v = sh.getRange("H2:H4").getValues();

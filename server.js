@@ -249,8 +249,10 @@ async function saveToSheet(o) {
 // ---------- Dish availability (owner control, saved in the sheet's "Menu" tab) ----------
 // The sheet keeps it across restarts; edits made in the sheet are picked up within a minute.
 let menuLoadedAt = 0;
+let sheetV2 = false; // the pasted apps-script.gs knows "flag" / "getflag" (an older one would add them as order rows)
 async function sheetCall(body) {
   if (!SHEET_WEBHOOK_URL) return null;
+  if ((body.action === "flag" || body.action === "getflag") && !sheetV2) return null;
   try {
     const res = await fetch(SHEET_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ secret: SHEET_SECRET, ...body }), signal: AbortSignal.timeout(10000) });
@@ -318,6 +320,39 @@ async function salesReport() {
       `\n\nSend *report* any time for fresh numbers.`,
     buttons: [{ id: "report", title: "🔄 Refresh" }, { id: "stock", title: "🧾 Stock" }],
   };
+}
+
+// ---------- WhatsApp profile photo (the banner at the top of the catalog) ----------
+// Uses images/profile.jpg (or .png) if you add one, else PROFILE_PHOTO_URL, else a seafood thali photo
+// (Unsplash licence: free for commercial use). Uploaded once per photo; the sheet remembers it. PROFILE_PHOTO=off skips it.
+const DEFAULT_PROFILE_PHOTO = "https://images.unsplash.com/photo-1786227905994-235e1799292e?w=640&h=640&fit=crop&fm=jpg&q=85";
+async function setProfilePhoto() {
+  if (process.env.PROFILE_PHOTO === "off" || !WHATSAPP_TOKEN || !PHONE_NUMBER_ID) return;
+  try {
+    let bytes, type = "image/jpeg";
+    const local = ["jpg", "jpeg", "png"].map((e) => path.join(IMG_DIR, `profile.${e}`)).find((f) => fs.existsSync(f));
+    if (local) { bytes = fs.readFileSync(local); if (local.endsWith(".png")) type = "image/png"; }
+    else {
+      const r = await fetch(process.env.PROFILE_PHOTO_URL || DEFAULT_PROFILE_PHOTO, { signal: AbortSignal.timeout(20000) });
+      if (!r.ok) return console.error("Profile photo: could not download it:", r.status);
+      bytes = Buffer.from(await r.arrayBuffer()); type = r.headers.get("content-type") || type;
+    }
+    const key = "profile:" + crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16);
+    const done = await sheetCall({ action: "getflag", key });
+    if (done && done.was) return;
+    let appId = process.env.META_APP_ID;
+    if (!appId) { const a = await graph("GET", "app"); appId = a.ok && a.out.id; }
+    if (!appId) return console.error("Profile photo: couldn't find the Meta app id (add META_APP_ID on Render).");
+    const up = await graph("POST", `${appId}/uploads?file_name=profile&file_length=${bytes.length}&file_type=${encodeURIComponent(type)}`);
+    if (!up.ok || !up.out.id) return console.error("Profile photo: upload session refused:", JSON.stringify(up.out).slice(0, 200));
+    const res = await fetch(`${GRAPH}/${up.out.id}`, { method: "POST", headers: { Authorization: `OAuth ${WHATSAPP_TOKEN}`, file_offset: "0" }, body: bytes });
+    const h = (await res.json().catch(() => ({}))).h;
+    if (!h) return console.error("Profile photo: upload failed:", res.status);
+    const set = await graph("POST", `${PHONE_NUMBER_ID}/whatsapp_business_profile`, { messaging_product: "whatsapp", profile_picture_handle: h });
+    if (!set.ok) return console.error("Profile photo: WhatsApp refused it:", JSON.stringify(set.out).slice(0, 200));
+    await sheetCall({ action: "flag", key });
+    console.log("Profile photo set on WhatsApp.");
+  } catch (e) { console.error("Profile photo error:", e.message); }
 }
 
 // ---------- Admin report (ADMIN_NUMBER): totals plus every order with the customer's details ----------
@@ -414,6 +449,7 @@ async function loadMenu(force) {
   const res = await sheetCall({ action: "menu",
     dishes: allDishes().map((d) => ({ id: d.id, name: d.name, category: d.id.split("_")[0], price: d.price })) });
   if (!res || !Array.isArray(res.rows)) return console.error("Menu tab not readable (update apps-script.gs?):", String(res).slice(0, 120));
+  if (res.v >= 2) sheetV2 = true; else if (!sheetV2) console.error("apps-script.gs is an older version: paste the new one so the daily report and profile photo can remember what they did.");
   const changed = [];
   for (const r of res.rows) {
     const d = findDish(String(r.id || "")); if (!d) continue;
@@ -929,7 +965,7 @@ http.createServer((req, res) => {
   res.writeHead(200); res.end("Coastal Vaibhava bot is running");
 }).listen(PORT, () => {
   console.log(`Listening on ${PORT} (started ${Math.round(process.uptime())} s after launch)`);
-  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); findBotNumber(); ensureReportTemplate(); });
+  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); findBotNumber(); ensureReportTemplate(); setProfilePhoto(); });
   setInterval(() => dailyReportTick().catch((e) => console.error("Daily report:", e.message)), 5 * 60000);
   // Render's free plan puts the bot to sleep after 15 idle minutes, and waking it makes the first "Hi" slow.
   // Pinging our own public address every 10 minutes keeps it awake (set KEEP_AWAKE=off to stop this).
