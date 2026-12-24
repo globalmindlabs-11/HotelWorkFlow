@@ -519,10 +519,23 @@ const carts = new Map(); // customer number → { dishId: quantity }
 const cartOf = (n) => { if (!carts.has(n)) carts.set(n, {}); return carts.get(n); };
 const lastOrder = new Map(); // customer number → latest order id
 let botNumber = (process.env.BOT_NUMBER || "").replace(/\D/g, ""); // for the "back to WhatsApp" link
+// Makes sure the WhatsApp account (WABA_ID) sends its messages to this app's webhook. Safe to repeat.
+async function subscribeWaba() {
+  if (!WABA_ID || !WHATSAPP_TOKEN) return;
+  const r = await graph("POST", `${WABA_ID}/subscribed_apps`).catch((e) => ({ out: { error: { message: e.message } } }));
+  console.log(r.ok ? "[number] Webhook subscribed for WhatsApp account " + WABA_ID
+    : "[number] Couldn't subscribe the webhook for WABA_ID: " + ((r.out.error && r.out.error.message) || "unknown error"));
+}
 async function findBotNumber() {
   if (botNumber || !PHONE_NUMBER_ID || !WHATSAPP_TOKEN) return;
-  const r = await graph("GET", `${PHONE_NUMBER_ID}?fields=display_phone_number`).catch(() => null);
-  if (r && r.out && r.out.display_phone_number) botNumber = r.out.display_phone_number.replace(/\D/g, "");
+  // Logs which number the bot is running on, so it's easy to tell Meta's test number from the restaurant's own.
+  let r = await graph("GET", `${PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,name_status,status,platform_type,account_mode,quality_rating,code_verification_status`).catch(() => null);
+  if (!r || !r.out || !r.out.display_phone_number) r = await graph("GET", `${PHONE_NUMBER_ID}?fields=display_phone_number,verified_name`).catch(() => null);
+  const n = (r && r.out) || {};
+  if (n.display_phone_number) botNumber = n.display_phone_number.replace(/\D/g, "");
+  console.log(`[number] Bot number ${n.display_phone_number || "?"}, name "${n.verified_name || "?"}"` +
+    ["name_status", "status", "platform_type", "account_mode", "quality_rating", "code_verification_status"]
+      .filter((k) => n[k]).map((k) => `, ${k} ${n[k]}`).join(""));
 }
 // ---------- Razorpay (on when RAZORPAY_KEY_ID / _SECRET / _WEBHOOK_SECRET are set on Render) ----------
 // The Pay button opens a Razorpay payment link for the exact amount. Razorpay tells the bot when it's paid
@@ -899,10 +912,10 @@ http.createServer((req, res) => {
   res.writeHead(200); res.end("Coastal Vaibhav bot is running");
 }).listen(PORT, () => {
   console.log(`Listening on ${PORT} (started ${Math.round(process.uptime())} s after launch)`);
-  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); findBotNumber(); ensureReportTemplate(); setProfilePhoto(); });
+  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); subscribeWaba(); findBotNumber(); ensureReportTemplate(); setProfilePhoto(); });
   setInterval(() => dailyReportTick().catch((e) => console.error("Daily report:", e.message)), 5 * 60000);
   // Render's free plan puts the bot to sleep after 15 idle minutes, and waking it makes the first "Hi" slow.
-  // Pinging our own public address every 10 minutes keeps it awake (set KEEP_AWAKE=off to stop this).
+  // Pinging our own public address every 10 minutes keeps it awake. Not needed on a paid plan (set KEEP_AWAKE=off there; leaving it on does no harm).
   if (!PUBLIC_URL) console.error("PUBLIC_URL not set: the keep-awake ping is off, so Render may put the bot to sleep.");
   if (PUBLIC_URL && process.env.KEEP_AWAKE !== "off")
     setInterval(() => fetch(`${PUBLIC_URL}/health`, { signal: AbortSignal.timeout(10000) })
