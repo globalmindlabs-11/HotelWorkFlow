@@ -6,7 +6,7 @@ The customer says **Hi** and then just taps. No typing needed.
 ```
 Hi
 └─ Welcome to Coastal Vaibhava + [🛍️ View catalog]: the whole menu, veg and non-veg together, with photos
-   In the catalog: + / − on any dishes → cart 🛒 → Send → bot adds them to the cart (nothing is wiped or doubled)
+   In the catalog: + / − on any dishes → cart 🛒 → Send → bot adds them to what is already in the cart
    Typed: "cart" shows the cart, "veg" lists veg dishes only, "contact" for address / table booking
    (If the catalog is refused, a "View menu" list with every category is shown instead.)
 Cart with total [➕ Add more dishes] [✅ Checkout] [🗑️ Clear cart]
