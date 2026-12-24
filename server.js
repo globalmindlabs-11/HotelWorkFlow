@@ -624,7 +624,8 @@ async function undoOrder(from, o) {
 const GREETINGS = ["hi", "hii", "hello", "hey", "menu", "start", "hai"];
 const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "non-veg": "nonveg", "2": "nonveg",
                 seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton", cart: "cart", checkout: "checkout", clear: "clear", "clear cart": "clear",
-                contact: "contact", table: "contact", call: "contact", "book table": "contact" };
+                contact: "contact", table: "contact", call: "contact", "book table": "contact",
+                edit: "edit", "edit cart": "edit", change: "edit", quantity: "edit" };
 
 async function handle(msg, name) {
   const from = msg.from;
@@ -685,7 +686,10 @@ async function handle(msg, name) {
       cart[d.id] = (cart[d.id] || 0) + n; added.push(`${n} × ${d.name}`);
     }
     if (na.length) await say(from, { text: `😔 Not available right now, so I left out: ${na.join(", ")}` });
-    return say(from, added.length ? cartScreen(cart, `✅ Added ${added.join(", ")}`) : screen("main", cart));
+    // Quantities were set in WhatsApp's own cart (− / +), so go straight to checkout: all inside WhatsApp
+    if (!added.length) return say(from, screen("main", cart));
+    const co = screen("checkout", cart);
+    return say(from, { ...co, text: `✅ Added ${added.join(", ")}\n\n` + co.text });
   }
 
   // Customer submits the quantity form → add the dishes to the cart

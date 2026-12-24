@@ -235,7 +235,7 @@ function screen(id, cart = {}) {
   if (kind === "edit") {
     const items = cartItems(cart);
     if (!items.length) return cartScreen(cart);
-    return { text: "✏️ *Edit your cart*\nTap *Choose dish*, then pick the new quantity.",
+    return { text: "✏️ *Change quantities*\nTap *Choose dish*, then pick the new number (or Remove).",
       list: { button: "Choose dish", section: "Your cart", rows: items.slice(0, 9).map((x) => ({ id: `editq:${x.d.id}`,
         title: x.d.name.slice(0, 24), description: `Now ${x.qty} · ₹${x.qty * x.d.price}` }))
         .concat([{ id: "clear", title: "🗑️ Clear cart", description: "Remove every dish" }]) } };
@@ -251,7 +251,9 @@ function screen(id, cart = {}) {
     const d = findDish(arg), n = Math.max(0, Math.min(50, parseInt(arg2, 10) || 0));
     if (!d) return cartScreen(cart);
     if (n) cart[d.id] = n; else delete cart[d.id];
-    return cartScreen(cart, n ? `✏️ ${d.name}: now ${n}` : `🗑️ Removed ${d.name}`);
+    if (!cartCount(cart)) return cartScreen(cart);
+    const co = screen("checkout", cart); // back to checkout with the new numbers
+    return { ...co, text: (n ? `✏️ ${d.name}: now ${n}` : `🗑️ Removed ${d.name}`) + "\n\n" + co.text };
   }
   if (kind === "clear") { for (const k of Object.keys(cart)) delete cart[k];
     return { text: "🗑️ Your cart is empty now.", buttons: [{ id: "main", title: "🏠 Main menu" }] }; }
@@ -262,7 +264,8 @@ function screen(id, cart = {}) {
     return {
       text: (gone.length ? `😔 Removed (not available now): ${gone.join(", ")}\n\n` : "") +
         `🧾 *Your order*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}\n\nHow would you like it?` +
-        (canDeliver(cart) ? "" : `\n_(Delivery is for orders of ₹${MIN_DELIVERY} or more.)_`),
+        (canDeliver(cart) ? "" : `\n_(Delivery is for orders of ₹${MIN_DELIVERY} or more.)_`) +
+        "\n\n✏️ Change quantities: type *edit*\n➕ More dishes: type *menu*\n🗑️ Start over: type *clear*",
       buttons: [{ id: "done:cart:dine", title: "🍽️ Dine-in" }, { id: "done:cart:take", title: "🥡 Takeaway" }, { id: "done:cart:deliv", title: "🛵 Delivery" }],
     };
   }

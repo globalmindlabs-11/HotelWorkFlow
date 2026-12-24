@@ -176,7 +176,12 @@ Once the customer has paid (Razorpay confirms it, or they tap *I've paid* in the
 Order numbers are the India date and time of the order, then a 2-digit counter: `ddMMyyyyHHmmss` + `01`. An order at 11:07:10 PM on 21 Dec 2026 is **2112202623071001**; a second order in that same second is **2112202623071002**. The counter starts again at 01 every second. The sheet stores the number as text so Google Sheets doesn't round it.
 
 ## Cart
-After dishes come in from the catalog (or a typed order), the cart message lists them with the total and three buttons: **➕ Add Dish** (opens the catalog again), **✅ Checkout** and **🗑️ Clear cart**. To change a quantity, customers add more from the catalog, or clear the cart and pick again. Typing *cart*, *checkout* or *clear* works too.
+Customers set quantities with − / + in WhatsApp's own catalog cart and tap **Send to business**. The bot then goes straight to checkout: the order with the total, and **Dine-in / Takeaway / Delivery**. Everything stays inside WhatsApp (only the payment opens UPI / Razorpay).
+- Change a quantity afterwards: type **edit** → pick the dish → pick the new number or Remove → back at checkout with the new total.
+- More dishes: type **menu** (the catalog again). Start over: type **clear**.
+
+## Display name
+The name on the catalog banner (and at the top of the chat) is the number's WhatsApp display name. Change it in business.facebook.com → **WhatsApp Manager** → **Account tools → Phone numbers** → click the number → **Profile** → **Display name** → ✏️ **Edit** → type the new name → **Next** → **Submit**. Meta reviews it (usually 1–3 days). Meta's free test number keeps its own name; the real restaurant number gets the name when it's added.
 
 ## Catalog banner and button
 - The grey banner at the top of the catalog is the WhatsApp **profile photo** and **display name** of the bot's number. The bot sets the photo itself when it starts: `images/profile.jpg` if you add one to the repo, else `PROFILE_PHOTO_URL` on Render, else a seafood thali photo (Unsplash, free for commercial use). It does this once per photo (needs the new apps-script.gs to remember it). The Render log says "Profile photo set on WhatsApp." or why it couldn't. By hand instead: business.facebook.com → **WhatsApp Manager** → **Account tools → Phone numbers** → click the number → **Profile** → **Profile picture** → upload a square photo (640×640 or bigger) → **Save**. The name can be changed there too (Meta reviews it), but not hidden.
