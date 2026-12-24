@@ -140,8 +140,9 @@ async function subscribeWaba() {
 // The bot fills the catalog itself from menu.js (+ the sheet's prices) and marks dishes in/out of stock.
 // The token needs the catalog_management permission. Product id in the catalog = dish id (veg_0, seafood_5 ...).
 function baseImage(d) { const a = d.available; d.available = true; const u = photoUrl(d); d.available = a; return u || ""; }
+// A product's website link (if WhatsApp shows it) leads back to this chat, not a web page.
 const catalogItem = (d) => ({ id: d.id, title: d.name, description: d.desc, availability: d.available ? "in stock" : "out of stock",
-  condition: "new", price: `${d.price}.00 INR`, link: PUBLIC_URL || "https://www.whatsapp.com", image_link: baseImage(d), brand: UPI_NAME });
+  condition: "new", price: `${d.price}.00 INR`, link: botNumber ? `https://wa.me/${botNumber}` : (PUBLIC_URL || "https://www.whatsapp.com"), image_link: baseImage(d), brand: UPI_NAME });
 async function catalogBatch(dishes) {
   if (!CATALOG_ID) return false;
   try {
