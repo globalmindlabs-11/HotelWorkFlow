@@ -1,5 +1,5 @@
 // Coastal Vaibhava WhatsApp menu bot (WhatsApp Cloud API webhook). Node 18+, no dependencies.
-// Flow: menu → add dishes to the cart → checkout → Dine-in/Takeaway/Delivery (₹500 or more) → UPI payment → owner accepts → Google Sheet
+// Flow: menu → add dishes to the cart → checkout → Dine-in/Takeaway/Delivery (₹30 charge below ₹500) → UPI payment → owner accepts → Google Sheet
 //       → owner gets Accept/Reject on WhatsApp → Accept writes the order to Google Sheets.
 // Env vars: VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET (recommended),
 //           OWNER_NUMBER (e.g. 919876543210), UPI_ID, UPI_NAME, PUBLIC_URL (this server's https URL),
@@ -9,7 +9,7 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder, DISCOUNT, discountName, todayIST, RESTAURANT, cartScreen, UNDO_SECS } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, DELIVERY_FEE, addFee, removeFee, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder, DISCOUNT, discountName, todayIST, RESTAURANT, cartScreen, UNDO_SECS } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
@@ -605,10 +605,18 @@ async function handle(msg, name) {
     return say(from, fromFlow(cartOf(from), r));
   }
 
+  // OK on the delivery-charge notice → delivery order with the charge added
+  if (kind === "delivfee") {
+    const cart = cartOf(from);
+    const o = newOrder(cart, "deliv", from, name); if (!o) return say(from, screen("cart", cart));
+    if (!canDeliver(o.items)) addFee(o); // the cart may have reached the minimum meanwhile
+    orders.set(o.id, o); awaitingLocation.set(from, o.id);
+    return say(from, orderMsg.location(o));
+  }
   // Customer picks Dine-in / Takeaway / Delivery → create order, ask for payment
   if (kind === "done") {
     const cart = cartOf(from);
-    if (b === "deliv" && !canDeliver(cart) && Object.keys(cart).length) return say(from, screen("mindeliv", cart));
+    if (b === "deliv" && !canDeliver(cart) && DELIVERY_FEE && Object.keys(cart).length) return say(from, screen("mindeliv", cart));
     const o = newOrder(cart, b, from, name); if (!o) return say(from, screen("cart", cart));
     orders.set(o.id, o);
     if (o.mode === "Delivery") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
@@ -636,7 +644,7 @@ async function handle(msg, name) {
     if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
     if (kind === "relocate") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
     awaitingLocation.delete(from);
-    if (kind === "totake") { o.mode = "Takeaway"; o.location = ""; o.address = ""; return askPayment(from, o); }
+    if (kind === "totake") { o.mode = "Takeaway"; o.location = ""; o.address = ""; removeFee(o); return askPayment(from, o); }
     o.status = "cancelled"; // the cart was emptied when the order was made, so nothing carries over
     return say(from, orderMsg.farCancelled(o, maxKm));
   }

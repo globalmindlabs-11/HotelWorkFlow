@@ -10,7 +10,7 @@ Hi
    Typed: "cart" shows the cart, "veg" lists veg dishes only, "contact" for address / table booking
    (If the catalog is refused, a "View menu" list with every category is shown instead.)
 Cart with total [➕ Add more dishes] [✅ Checkout] [🗑️ Clear cart]
-Checkout →                           [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery (total ₹500 or more)]
+Checkout →                           [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery (₹30 charge below ₹500)]
 Delivery → [📍 Send location] (WhatsApp map) → bot shows the address  [✅ Confirm] [✏️ Update address] → Maps link + address saved
 Pick one → payment: [Pay ₹380 via UPI] opens GPay/PhonePe/Paytm with the amount filled in
            (UPI ID also shown; paying by hand? customer types "paid")
@@ -137,8 +137,13 @@ Delivery is only for map pins within 5 km (straight line) of the restaurant's Go
 
 To change it, add on Render: `DELIVERY_KM` (e.g. `7`), or `RESTAURANT_LAT` / `RESTAURANT_LNG` for a different pin.
 
-## Delivery minimum
-Delivery is only offered when the cart total is ₹500 or more. Below that, the customer is told how much more to add, or can pick Takeaway or Dine-in. Change `MIN_DELIVERY` in `menu.js` to move the limit. In the Google Sheet, the Dish column lists every dish with its quantity, e.g. `2 × Crab Sukka, 1 × Neer Dosa (4 pcs)`, and Amount is the total.
+## Delivery charge
+Delivery is free when the cart total is ₹500 or more. Below that, tapping **Delivery** shows: "Dishes ₹350 + delivery ₹30 = ₹380" with **✅ OK** and **❌ Cancel**.
+- **OK:** delivery goes ahead and the ₹30 is part of the amount to pay. It shows as its own line in the payment message, the customer's confirmation and the owner's alert; the sheet row says "+ delivery charge ₹30" and its amount includes it, so reports match what was paid.
+- **Cancel:** no charge; the dishes stay in the cart and the customer is back at Dine-in / Takeaway / Delivery (type *menu* to add dishes).
+- Switching to Takeaway after a "too far" location removes the charge. The owner's discount never applies to the charge.
+
+To change the amounts, add on Render: `DELIVERY_FEE` (e.g. `40`; `0` = always free) and `MIN_DELIVERY` (e.g. `600`).
 
 ## Owner: marking dishes Not Available
 From the owner's WhatsApp (the `OWNER_NUMBER`), send the bot:

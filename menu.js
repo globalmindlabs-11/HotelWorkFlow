@@ -229,15 +229,17 @@ function screen(id, cart = {}) {
     return {
       text: (gone.length ? `😔 Removed (not available now): ${gone.join(", ")}\n\n` : "") +
         `🧾 *Your order*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}\n\nHow would you like it?` +
-        (canDeliver(cart) ? "" : `\n_(Delivery is for orders of ₹${MIN_DELIVERY} or more.)_`),
+        (canDeliver(cart) || !DELIVERY_FEE ? "" : `\n_(Delivery: +₹${DELIVERY_FEE} charge below ₹${MIN_DELIVERY}, free from ₹${MIN_DELIVERY}.)_`) +
+        "\n\n➕ More dishes: type *menu*",
       buttons: [{ id: "done:cart:dine", title: "🍽️ Dine-in" }, { id: "done:cart:take", title: "🥡 Takeaway" }, { id: "done:cart:deliv", title: "🛵 Delivery" }],
     };
   }
   if (kind === "mindeliv") {
     const total = cartTotal(cart);
     return {
-      text: `🛵 *Delivery is for orders of ₹${MIN_DELIVERY} or more.*\n\nYour cart total is *₹${total}*. Add dishes worth ₹${MIN_DELIVERY - total} or more to get it delivered, or pick *Takeaway* or *Dine-in*.`,
-      buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "done:cart:take", title: "🥡 Takeaway" }, { id: "done:cart:dine", title: "🍽️ Dine-in" }],
+      text: `🛵 *Delivery charge ₹${DELIVERY_FEE}*\n\nOrders below ₹${MIN_DELIVERY} have a delivery charge.\nDishes ₹${total} + delivery ₹${DELIVERY_FEE} = *₹${total + DELIVERY_FEE}*\n\n` +
+        `Tap *OK* to continue with delivery. Add dishes worth ₹${MIN_DELIVERY - total} more and delivery is free.`,
+      buttons: [{ id: "delivfee", title: "✅ OK" }, { id: "checkout", title: "❌ Cancel" }],
     };
   }
   if (kind === "na") { const d = findDish(arg); return d ? naScreen(d) : screen("main"); }
@@ -250,7 +252,14 @@ function screen(id, cart = {}) {
 
 // ---- Order + payment messages (the server keeps the order state).
 // ---- Cart
-const MIN_DELIVERY = 500; // delivery only when the cart total is at least this (₹)
+const ENV = typeof process !== "undefined" && process.env ? process.env : {};
+const MIN_DELIVERY = Number(ENV.MIN_DELIVERY) || 500; // free delivery from this cart total (₹); below it a delivery charge is added
+const DELIVERY_FEE = ENV.DELIVERY_FEE !== undefined && ENV.DELIVERY_FEE !== "" ? Number(ENV.DELIVERY_FEE) || 0 : 30;
+// Delivery charge on an order (only for Delivery, only once, never discounted)
+function addFee(o) { if (o.fee || !DELIVERY_FEE) return o; o.fee = DELIVERY_FEE; o.price += o.fee;
+  o.lines += `\n🛵 Delivery charge ₹${o.fee}`; o.dish += ` + delivery charge ₹${o.fee}`; return o; }
+function removeFee(o) { if (!o.fee) return o; o.price -= o.fee;
+  o.lines = o.lines.replace(`\n🛵 Delivery charge ₹${o.fee}`, ""); o.dish = o.dish.replace(` + delivery charge ₹${o.fee}`, ""); o.fee = 0; return o; }
 const cartItems = (cart) => Object.entries(cart).map(([id, qty]) => ({ d: findDish(id), qty })).filter((x) => x.d && x.qty > 0);
 const cartCount = (cart) => cartItems(cart).reduce((n, x) => n + x.qty, 0);
 const cartTotal = (cart) => cartItems(cart).reduce((s, x) => s + x.qty * x.d.price, 0);
@@ -508,4 +517,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, todayIST, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen, UNDO_SECS, orderId };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, DELIVERY_FEE, addFee, removeFee, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, todayIST, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen, UNDO_SECS, orderId };
