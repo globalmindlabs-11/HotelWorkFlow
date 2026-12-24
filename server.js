@@ -118,6 +118,24 @@ function toFlow(to, c) {
       flow_action_payload: { screen: FLOW_SCREEN, data: flowData(c.key) } } } } };
 }
 
+// Logs which number the bot is running on, and makes sure the WhatsApp account (WABA_ID) sends messages to this app's webhook.
+let botNumber = "";
+async function findBotNumber() {
+  if (botNumber || !PHONE_NUMBER_ID || !WHATSAPP_TOKEN) return;
+  let r = await graph("GET", `${PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,name_status,status,platform_type,account_mode,quality_rating,code_verification_status`).catch(() => null);
+  if (!r || !r.out || !r.out.display_phone_number) r = await graph("GET", `${PHONE_NUMBER_ID}?fields=display_phone_number,verified_name`).catch(() => null);
+  const n = (r && r.out) || {};
+  if (n.display_phone_number) botNumber = n.display_phone_number.replace(/\D/g, "");
+  console.log(`[number] Bot number ${n.display_phone_number || "?"}, name "${n.verified_name || "?"}"` +
+    ["name_status", "status", "platform_type", "account_mode", "quality_rating", "code_verification_status"]
+      .filter((k) => n[k]).map((k) => `, ${k} ${n[k]}`).join(""));
+}
+async function subscribeWaba() {
+  if (!WABA_ID || !WHATSAPP_TOKEN) return;
+  const r = await graph("POST", `${WABA_ID}/subscribed_apps`).catch((e) => ({ out: { error: { message: e.message } } }));
+  console.log(r.ok ? "[number] Webhook subscribed for WhatsApp account " + WABA_ID
+    : "[number] Couldn't subscribe the webhook for WABA_ID: " + ((r.out.error && r.out.error.message) || "unknown error"));
+}
 // ---------- WhatsApp catalog (CATALOG_ID): menu with photos and + / − inside WhatsApp ----------
 // The bot fills the catalog itself from menu.js (+ the sheet's prices) and marks dishes in/out of stock.
 // The token needs the catalog_management permission. Product id in the catalog = dish id (veg_0, seafood_5 ...).
@@ -795,7 +813,7 @@ http.createServer((req, res) => {
   res.writeHead(200); res.end("Coastal Vaibhava bot is running" + (version ? ` (version ${version})` : ""));
 }).listen(PORT, () => {
   console.log(`Listening on ${PORT} (started ${Math.round(process.uptime())} s after launch)`);
-  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); setProfilePhoto(); ensureReportTemplate(); });
+  loadMenu(true).finally(async () => { await findBotNumber().catch(() => {}); syncCatalog(); setupFlows(); subscribeWaba(); setProfilePhoto(); ensureReportTemplate(); });
   setInterval(() => dailyReportTick().catch((e) => console.error("Daily report:", e.message)), 5 * 60000);
   // Render's free plan puts the bot to sleep after 15 idle minutes, and waking it makes the first "Hi" slow.
   // Pinging our own public address every 10 minutes keeps it awake (set KEEP_AWAKE=off to stop this).
