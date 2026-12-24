@@ -18,7 +18,7 @@ const CATEGORIES = {
     ],
   },
   seafood: {
-    title: "Seafood", emoji: "🐟", back: "nonveg",
+    title: "Seafood", emoji: "🐟", back: "main",
     dishes: [
       ["Prawns Ghee Roast", 380, "Signature Mangalorean ghee roast with prawns"],
       ["Anjal Tawa Fry", 450, "Seer fish slice, masala-marinated, tawa fried"],
@@ -33,7 +33,7 @@ const CATEGORIES = {
     ],
   },
   chicken: {
-    title: "Chicken", emoji: "🍗", back: "nonveg",
+    title: "Chicken", emoji: "🍗", back: "main",
     dishes: [
       ["Chicken Ghee Roast", 300, "Kundapur-style ghee roast, rich and spicy"],
       ["Chicken Sukka", 260, "Dry chicken with roasted coconut masala"],
@@ -46,7 +46,7 @@ const CATEGORIES = {
     ],
   },
   mutton: {
-    title: "Mutton", emoji: "🐐", back: "nonveg",
+    title: "Mutton", emoji: "🐐", back: "main",
     dishes: [
       ["Mutton Ghee Roast", 420, "Slow-cooked mutton in ghee roast masala"],
       ["Mutton Sukka", 380, "Dry mutton with coconut and spices"],
@@ -131,12 +131,20 @@ function screen(id, cart = {}) {
   const [kind, arg, arg2] = id.split(":");
   if (kind === "main" || !kind) {
     const n = cartCount(cart);
+    const head = `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\n`;
+    const tail = (n ? `\n\n🛒 Your cart: ${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)} (type *cart* to see it)` : "") +
+      "\n\n📞 To call us or book a table, type *contact*.";
     return {
-      text: `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\nWhat would you like to have today?` +
-        (n ? `\n\n🛒 Your cart: ${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)}` : ""),
-      menuLink: true, // the server follows this with the "Open menu" link to the order page
-      buttons: [{ id: "veg", title: "🥬 Veg" }, { id: "nonveg", title: "🍗 Non-Veg" },
-        n ? { id: "cart", title: "🛒 View cart" } : { id: "contact", title: "📞 Contact / Table" }],
+      // The server sends WhatsApp's "View catalog": every dish, veg and non-veg, one cart
+      fullMenu: true,
+      text: head + "Tap *View catalog* for the full menu, veg and non-veg together. Add any dishes with *+* and *−*, then open your cart and tap *Send*." +
+        "\n\n🥬 Vegetarian? Type *veg* to see only the veg dishes." + tail,
+      // Without the catalog: one list with every section
+      textNoCatalog: head + "Tap *View menu* and pick a section." + tail,
+      list: { button: "View menu", section: "Menu", rows: Object.entries(CATEGORIES).map(([k, c]) => ({ id: k,
+        title: `${c.emoji} ${c.title}`.slice(0, 24), description: c.dishes.slice(0, 3).map((d) => d.name).join(", ").slice(0, 72) }))
+        .concat(n ? [{ id: "cart", title: "🛒 View cart", description: `${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)}` }] : [])
+        .concat([{ id: "contact", title: "📞 Contact / Table", description: "Call us or book a table" }]) },
     };
   }
   if (kind === "nonveg") return {
@@ -442,11 +450,11 @@ const orderMsg = {
     `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nTap *Pay ₹${o.price} via UPI* below to pay in GPay, PhonePe or Paytm.\n\nPaying by hand to UPI ID *${upiId}* (${payee})? Type *paid* here after paying.`,
   afterPay: (o) => ({
     text: `Done paying ₹${o.price} for order #${o.id}? Tap *✅ I've paid* and the restaurant will check it.`,
-    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
+    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }],
   }),
   pay: (o, upiId, payee) => ({
     text: `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nPay from any UPI app (GPay, PhonePe, Paytm) to:\nUPI ID: *${upiId}*\nName: ${payee}\n\nAfter paying, tap *✅ I've paid*.`,
-    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
+    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }],
   }),
   waiting: (o) => ({ text: `🙏 Thank you! Your payment for order #${o.id} is being checked by the restaurant. You'll get a confirmation here in a few minutes.` }),
   location: (o) => ({
@@ -482,7 +490,13 @@ const orderMsg = {
     text: `⚠️ We couldn't confirm the payment for order #${o.id}. If money was deducted, please reply here with the UTR number and our team will check.`,
     buttons: [{ id: "main", title: "🏠 Main menu" }],
   }),
-  // 20-second window after paying: the order waits before it reaches the kitchen.
+  // After paying: the order and the amount, and that the restaurant will confirm (one message, no buttons).
+  placedNow: (o) => ({
+    text: (o.test ? "🧪 *TEST ORDER* (test payment, no real money)\n" : "") + `✅ *Order #${o.id} placed*\n${o.lines || o.dish}\n\n*Paid: ₹${o.price}* · ${o.mode}\n\n` +
+      (o.rzpPaid ? "🙏 Thank you! It has gone to the restaurant. You'll get a confirmation here in a few minutes."
+                 : "🙏 Thank you! The restaurant is checking your payment. You'll get a confirmation here in a few minutes."),
+  }),
+  // (no longer used) 20-second window after paying
   placed: (o, secs) => ({
     text: `✅ *Order #${o.id} placed*\n${o.lines || o.dish}\n\n*Paid: ₹${o.price}* · ${o.mode}\n\n⏳ Changed your mind? Tap *Cancel* within ${secs} seconds.`,
     buttons: [{ id: `undo:${o.id}`, title: "❌ Cancel order" }],

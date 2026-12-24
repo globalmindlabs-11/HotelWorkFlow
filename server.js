@@ -148,13 +148,14 @@ const catalogMessage = (to) => ({ messaging_product: "whatsapp", recipient_type:
 let catalogOffUntil = 0;
 function toProductList(to, c) {
   if (!CATALOG_ID) return null;
-  const off = c.dishes.filter((d) => !d.available).map((d) => d.name);
+  const sections = c.sections || [{ title: c.title.replace(/^\S+\s/, ""), dishes: c.dishes }];
+  const off = sections.flatMap((x) => x.dishes).filter((d) => !d.available).map((d) => d.name);
   return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
     type: "product_list", header: { type: "text", text: c.title.slice(0, 60) },
-    body: { text: ("Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart and tap *Send*. " +
-      "You can add dishes from other categories to the same cart." + (off.length ? `\n\n${NA}: ${off.join(", ")}` : "")).slice(0, 1024) },
-    action: { catalog_id: CATALOG_ID, sections: [{ title: c.title.replace(/^\\S+\\s/, "").slice(0, 24),
-      product_items: c.dishes.map((d) => ({ product_retailer_id: d.id })) }] } } };
+    body: { text: ((c.body || "Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart and tap *Send*. " +
+      "You can add dishes from other categories to the same cart.") + (off.length ? `\n\n${NA}: ${off.join(", ")}` : "")).slice(0, 1024) },
+    action: { catalog_id: CATALOG_ID, sections: sections.map((x) => ({ title: x.title.slice(0, 24),
+      product_items: x.dishes.map((d) => ({ product_retailer_id: d.id })) })) } } };
 }
 
 // ---------- WhatsApp sending ----------
@@ -168,7 +169,7 @@ function toWhatsApp(to, s) {
     action: { buttons: s.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
   if (s.list) return { ...base, type: "interactive", interactive: {
     type: "list", body: { text: s.text },
-    action: { button: s.list.button, sections: [{ title: "Dishes", rows: s.list.rows }] } } };
+    action: { button: s.list.button, sections: [{ title: s.list.section || "Dishes", rows: s.list.rows }] } } };
   if (s.buttons) return { ...base, type: "interactive", interactive: {
     type: "button", body: { text: s.text },
     action: { buttons: s.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
@@ -190,7 +191,18 @@ async function say(to, s) {
     catalogOffUntil = Date.now() + 5 * 60000; // e.g. dishes still under Meta's review: photo cards for 5 minutes, then try again
     console.error("Catalog list refused: using photo cards for 5 minutes, then trying the catalog again.");
   }
-  if (s.menuLink) { const ok = await send(toWhatsApp(to, s)); return ok; }
+  if (s.fullMenu) {
+    // "Hi": WhatsApp's "View catalog" with every dish, veg and non-veg, in one cart.
+    if (CATALOG_ID && Date.now() > catalogOffUntil) {
+      const thumb = allDishes().find((d) => d.available) || allDishes()[0];
+      if (await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
+        type: "catalog_message", body: { text: s.text.slice(0, 1024) },
+        action: { name: "catalog_message", parameters: { thumbnail_product_retailer_id: thumb.id } } } })) return true;
+      catalogOffUntil = Date.now() + 5 * 60000;
+      console.error("Catalog message refused: using the category list for 5 minutes, then trying the catalog again.");
+    }
+    return send(toWhatsApp(to, { text: s.textNoCatalog, list: s.list }));
+  }
   const form = s.cards && toFlow(to, s.cards);
   if (form) {
     if (await send(form)) return true;
@@ -505,20 +517,15 @@ async function askPayment(to, o) {
   if (PUBLIC_URL && await payButton(to, o)) return;
   return say(to, orderMsg.pay(o, UPI_ID, UPI_NAME));
 }
-// After "I've paid" the customer gets 20 seconds to cancel. Only then does the owner (the kitchen) see the order.
+// Paid: one confirmation to the customer, and the owner's alert right away (no cancel window any more).
 async function markPaid(from, o, via) {
-  o.status = "placed_hold"; o.payVia = via; o.holdUntil = Date.now() + UNDO_MS;
-  await say(from, orderMsg.placed(o, Math.round(UNDO_MS / 1000)));
-  setTimeout(() => releaseOrder(o).catch((e) => console.error("Release failed", o.id, e)), UNDO_MS);
-}
-async function releaseOrder(o) {
-  if (o.status !== "placed_hold") return; // cancelled in time
-  o.status = "awaiting_owner";
-  await say(o.from, orderMsg.waiting(o));
+  o.status = "awaiting_owner"; o.payVia = via;
+  await say(from, orderMsg.placedNow(o));
   if (!owner) return console.error("OWNER_NUMBER not set; order", o.id, "waits forever");
   const ok = await say(owner, orderMsg.owner(o));
   if (!ok) console.error("Could not reach the owner. They must message this number once every 24 hours.");
 }
+// Old messages may still carry the 20-second "Cancel order" button; a tap gets the "call us" reply in undoOrder.
 async function undoOrder(from, o) {
   if (o.status !== "placed_hold" || Date.now() > o.holdUntil) return say(from, orderMsg.tooLate(o, callNumber));
   o.status = "cancelled"; o.cancelled = new Date().toISOString();
@@ -528,7 +535,8 @@ async function undoOrder(from, o) {
 }
 const GREETINGS = ["hi", "hii", "hello", "hey", "menu", "start", "hai"];
 const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "non-veg": "nonveg", "2": "nonveg",
-                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton", cart: "cart", checkout: "checkout" };
+                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton", cart: "cart", checkout: "checkout",
+                contact: "contact", table: "contact", call: "contact", "book table": "contact" };
 
 async function handle(msg, name) {
   const from = msg.from;

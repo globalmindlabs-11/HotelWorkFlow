@@ -5,21 +5,16 @@ The customer says **Hi** and then just taps. No typing needed.
 
 ```
 Hi
-└─ Welcome to Coastal Vaibhava       [🥬 Veg] [🍗 Non-Veg] [📞 Contact / Table]
-   ├─ 🥬 Veg ─────────── list: Paneer Ghee Roast, Mushroom Ghee Roast, Veg Biryani, Neer Dosa ...
-   ├─ 🍗 Non-Veg                     [🐟 Seafood] [🍗 Chicken] [🐐 Mutton]
-   │   ├─ 🐟 Seafood ─── list: Prawns Ghee Roast, Anjal Tawa Fry, Pomfret Rava Fry,
-   │   │                       Bangude Pulimunchi, Prawns Gassi, Crab Sukka, Prawns/Fish Biryani ...
-   │   ├─ 🍗 Chicken ─── list: Chicken Ghee Roast, Sukka, Kori Rotti, Gassi, Biryani ...
-   │   └─ 🐐 Mutton ──── list: Mutton Ghee Roast, Sukka, Pepper Fry, Chops, Biryani ...
-   └─ 📞 Contact / Table: address, timings, table booking
-Tap a dish → description + price     [➕ Add to cart] [⬅️ More Seafood] [🏠 Main menu]
-Add to cart → How many? (1–10) → cart with total [➕ Add more dishes] [✅ Checkout] [🗑️ Clear cart]
+└─ Welcome to Coastal Vaibhava + [🛍️ View catalog]: the whole menu, veg and non-veg together, with photos
+   In the catalog: + / − on any dishes → cart 🛒 → Send → bot adds them to the cart (nothing is wiped or doubled)
+   Typed: "cart" shows the cart, "veg" lists veg dishes only, "contact" for address / table booking
+   (If the catalog is refused, a "View menu" list with every category is shown instead.)
+Cart with total [➕ Add more dishes] [✅ Checkout] [🗑️ Clear cart]
 Checkout →                           [🍽️ Dine-in] [🥡 Takeaway] [🛵 Delivery (total ₹500 or more)]
 Delivery → [📍 Send location] (WhatsApp map) → bot shows the address  [✅ Confirm] [✏️ Update address] → Maps link + address saved
 Pick one → payment: [Pay ₹380 via UPI] opens GPay/PhonePe/Paytm with the amount filled in
            (UPI ID also shown; paying by hand? customer types "paid")
-After the pay link is opened → [✅ I've paid] [❌ Cancel order] appear (pay first, then confirm)
+After the pay link is opened → [✅ I've paid] appears (pay first, then confirm)
 I've paid → customer: "being checked by the restaurant"; owner's WhatsApp gets the order  [✅ Accept] [❌ Reject]
 Accept → row added to the Google Sheet + customer gets "✅ Order #CV… confirmed"
 Reject → customer is told the payment couldn't be confirmed
@@ -27,7 +22,7 @@ Reject → customer is told the payment couldn't be confirmed
 
 **Why the owner confirms by hand:** money sent to a personal UPI ID or phone number can't be checked automatically, because there's no payment notification a bot can read. So the owner checks their UPI app and taps Accept. To make it automatic later, use a payment gateway like Razorpay or Cashfree, which confirm payments by themselves.
 
-Typed shortcuts also work: `veg`, `non veg`, `seafood`, `chicken`, `mutton`, `1`, `2`, `menu`.
+Typed shortcuts also work: `cart`, `veg`, `non veg`, `seafood`, `chicken`, `mutton`, `contact`, `menu`.
 
 **Prices and dishes are samples.** Edit them in `menu.js` (one line per dish: name, price, short description) once the owner gives the real menu.
 
@@ -93,7 +88,7 @@ The script also keeps a **Menu** tab (created by itself the first time the bot s
 
 ### Step 4. Demo
 1. **Owner first:** from the `OWNER_NUMBER` WhatsApp, send **Hi** to the bot. WhatsApp only lets a business message someone who wrote to it in the last 24 hours, so the owner must message the bot once a day (e.g. when the restaurant opens). Otherwise the Accept/Reject message can't reach them.
-2. From another allowed WhatsApp number, send **Hi** and tap: Non-Veg > Seafood > View dishes > Prawns Ghee Roast > Add to cart > Checkout > Takeaway. (Typing **cart** shows the cart any time.)
+2. From another allowed WhatsApp number, send **Hi**, tap **View catalog**, add a veg and a seafood dish, open the cart and tap **Send**, then Checkout > Takeaway. (Typing **cart** shows the cart any time.)
 3. Tap **Pay ₹… via UPI**, pay (₹1 dishes are handy for testing: set a price to 1 in `menu.js`), go back, tap **I've paid**.
 4. On the owner's phone, tap **Accept**. The row appears in the Google Sheet and the customer gets the confirmation.
 
@@ -128,16 +123,6 @@ The code can also open a quantity form inside WhatsApp (set `WABA_ID` and `FORMS
 Orders are taken from **12 PM to 12 AM (midnight)** (India time) every day. Outside those hours customers get: *"Currently the restaurant is not accepting orders, as it's outside our working hours. We take orders every day from 12 PM to 12 AM."* An order that's already being paid or delivered can still finish, and the owner's commands always work.
 
 To change the hours, add `OPEN_TIME` and `CLOSE_TIME` on Render in 24-hour form, e.g. `11:30` and `22:45`. Closing after midnight works too (e.g. `01:00`).
-
-## 20-second cancel after paying
-
-After the customer taps *I've paid* (or types *paid*), the bot sends "✅ Order #… placed" with a *❌ Cancel order* button. For 20 seconds the order is on hold: the owner gets nothing yet and nothing is written to the sheet.
-
-- **Cancel within 20 seconds:** the customer is told the money will be refunded to their UPI. The owner gets "Order #… cancelled · refund ₹… to +number" and refunds it from their UPI app. The order goes into the Orders tab with status *Cancelled* (reports ignore it).
-- **No tap:** after 20 seconds the owner gets the usual Accept / Reject alert.
-- **Tap after 20 seconds:** "Sorry, order #… has already gone to the kitchen. Please call us on …".
-
-The phone number in that last message is `OWNER_NUMBER`. To show a different number (for example the restaurant's landline), add `RESTAURANT_PHONE` on Render (digits with country code, e.g. `918012345678`). To change the 20 seconds, add `UNDO_SECONDS`.
 
 ## Order numbers
 
