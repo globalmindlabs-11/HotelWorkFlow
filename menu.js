@@ -137,7 +137,7 @@ function screen(id, cart = {}) {
     return {
       // The server sends WhatsApp's "View catalog": every dish, veg and non-veg, one cart
       fullMenu: true,
-      text: head + "Tap *View catalog* for the full menu, veg and non-veg together. Add any dishes with *+* and *−*, then open your cart and tap *Send*." +
+      text: head + "Tap *View catalog* for the full menu, veg and non-veg together. Add any dishes with *+* and *−*, then open your cart 🛒 and tap *Send to business* (that sends your cart to us)." +
         "\n\n🥬 Vegetarian? Type *veg* to see only the veg dishes." + tail,
       // Without the catalog: one list with every section
       textNoCatalog: head + "Tap *View menu* and pick a section." + tail,
