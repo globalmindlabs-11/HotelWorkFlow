@@ -220,7 +220,7 @@ function screen(id, cart = {}) {
     return addedScreen(cart, d, 1);
   }
   if (kind === "cart") return cartScreen(cart);
-  if (kind === "editcart") return cartCount(cart) ? { cartLink: true, text: "✏️ Tap *Open cart* to change quantities with − / +. *Add Dish* on that page takes you back to the menu." } : cartScreen(cart);
+  if (kind === "editcart") return cartScreen(cart); // old "Edit cart" buttons
   // ➖ / ➕ on a cart card: change that dish, then show it again with ➖ / ➕ so repeated taps stay on it
   if (kind === "cinc" || kind === "cdec") {
     const d = findDish(arg); if (!d) return cartScreen(cart);
@@ -337,17 +337,13 @@ function addedScreen(cart, d, n) {
     buttons: [{ id: "checkout", title: "✅ Checkout" }, { id: "cart", title: "🛒 View cart" }, { id: key, title: "🔄 Show dishes" }],
   };
 }
-// The cart: Edit cart (opens the − / + page), Checkout, Clear cart.
+// The cart: Add Dish (back to the catalog), Checkout, Clear cart.
 function cartScreen(cart, head) {
   const n = cartCount(cart);
   if (!n) return { text: "🛒 Your cart is empty. Pick a dish to add it.", buttons: [{ id: "main", title: "🏠 Main menu" }] };
   return {
     text: (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`,
-    // The server sends this with one "Edit cart / Checkout" link button (the − / + page).
-    // WhatsApp can't mix a link button with reply buttons; these buttons are only the fallback.
-    cartPage: true,
-    hint: "Tap *Review My Oota* to change quantities with − / + and check out. Or type *checkout* to order as it is, *clear* to empty the cart.",
-    buttons: [{ id: "editcart", title: "✏️ Edit cart" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
+    buttons: [{ id: "main", title: "➕ Add Dish" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
   };
 }
 
