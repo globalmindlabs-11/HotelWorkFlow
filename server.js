@@ -123,8 +123,9 @@ function toFlow(to, c) {
 // The bot fills the catalog itself from menu.js (+ the sheet's prices) and marks dishes in/out of stock.
 // The token needs the catalog_management permission. Product id in the catalog = dish id (veg_0, seafood_5 ...).
 function baseImage(d) { const a = d.available; d.available = true; const u = photoUrl(d); d.available = a; return u || ""; }
+// A product's website link (if WhatsApp shows it) leads back to this chat, not a web page.
 const catalogItem = (d) => ({ id: d.id, title: d.name, description: d.desc, availability: d.available ? "in stock" : "out of stock",
-  condition: "new", price: `${d.price}.00 INR`, link: PUBLIC_URL || "https://www.whatsapp.com", image_link: baseImage(d), brand: UPI_NAME });
+  condition: "new", price: `${d.price}.00 INR`, link: botNumber ? `https://wa.me/${botNumber}` : (PUBLIC_URL || "https://www.whatsapp.com"), image_link: baseImage(d), brand: UPI_NAME });
 async function catalogBatch(dishes) {
   if (!CATALOG_ID) return false;
   try {
@@ -912,7 +913,7 @@ http.createServer((req, res) => {
   res.writeHead(200); res.end("Coastal Vaibhav bot is running");
 }).listen(PORT, () => {
   console.log(`Listening on ${PORT} (started ${Math.round(process.uptime())} s after launch)`);
-  loadMenu(true).finally(() => { syncCatalog(); setupFlows(); subscribeWaba(); findBotNumber(); ensureReportTemplate(); setProfilePhoto(); });
+  loadMenu(true).finally(async () => { await findBotNumber().catch(() => {}); syncCatalog(); setupFlows(); subscribeWaba(); ensureReportTemplate(); setProfilePhoto(); });
   setInterval(() => dailyReportTick().catch((e) => console.error("Daily report:", e.message)), 5 * 60000);
   // Render's free plan puts the bot to sleep after 15 idle minutes, and waking it makes the first "Hi" slow.
   // Pinging our own public address every 10 minutes keeps it awake. Not needed on a paid plan (set KEEP_AWAKE=off there; leaving it on does no harm).
