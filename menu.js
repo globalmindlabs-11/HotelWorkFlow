@@ -1,6 +1,6 @@
-// Coastal Vaibhava demo menu. Prices are SAMPLE values for the demo: replace with the real menu.
+// Coastal Vaibhav demo menu. Prices are SAMPLE values for the demo: replace with the real menu.
 // WhatsApp limits: list row title <= 24 chars, row description <= 72 chars, max 10 rows per list.
-const RESTAURANT = "Coastal Vaibhava";
+const RESTAURANT = "Coastal Vaibhav";
 const TAGLINE = "Mangalorean seafood · Vijaya Bank Layout, Bengaluru";
 
 const CATEGORIES = {

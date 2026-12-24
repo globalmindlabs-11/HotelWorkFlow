@@ -1,4 +1,4 @@
-// Coastal Vaibhava WhatsApp menu bot (WhatsApp Cloud API webhook). Node 18+, no dependencies.
+// Coastal Vaibhav WhatsApp menu bot (WhatsApp Cloud API webhook). Node 18+, no dependencies.
 // Flow: menu → add dishes to the cart → checkout → Dine-in/Takeaway/Delivery (₹500 or more) → UPI payment → owner accepts → Google Sheet
 //       → owner gets Accept/Reject on WhatsApp → Accept writes the order to Google Sheets.
 // Env vars: VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET (recommended),
@@ -896,7 +896,7 @@ http.createServer((req, res) => {
 <p><b>Your choices:</b> reply on WhatsApp to ask us to delete your order records, and we will.</p></body></html>`);
   }
 
-  res.writeHead(200); res.end("Coastal Vaibhava bot is running");
+  res.writeHead(200); res.end("Coastal Vaibhav bot is running");
 }).listen(PORT, () => {
   console.log(`Listening on ${PORT} (started ${Math.round(process.uptime())} s after launch)`);
   loadMenu(true).finally(() => { syncCatalog(); setupFlows(); findBotNumber(); ensureReportTemplate(); setProfilePhoto(); });
