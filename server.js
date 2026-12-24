@@ -778,7 +778,9 @@ http.createServer((req, res) => {
 <p><b>Your choices:</b> reply on WhatsApp to ask us to delete your order records, and we will.</p></body></html>`);
   }
 
-  res.writeHead(200); res.end("Coastal Vaibhava bot is running");
+  const version = (process.env.RENDER_GIT_COMMIT || "").slice(0, 7); // the commit Render is running
+  if (url.pathname === "/health") { res.writeHead(200); return res.end("ok " + version); }
+  res.writeHead(200); res.end("Coastal Vaibhava bot is running" + (version ? ` (version ${version})` : ""));
 }).listen(PORT, () => {
   console.log(`Listening on ${PORT}`);
   loadMenu(true).finally(() => { syncCatalog(); setupFlows(); ensureReportTemplate(); setProfilePhoto(); });
