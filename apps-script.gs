@@ -21,15 +21,11 @@ function doPost(e) {
   if (d.action === "setPrice") return json(setCell(d.id, 4, Number(d.price)));
   if (d.action === "setDiscount") return json(setDiscount(d.value, d.min, d.on));
   if (d.action === "report") return json(readOrders());
-  if (d.action === "flag") return json(flag(d.key)); // daily report: sent once, even if the bot restarts
-  if (d.action === "getflag") return json({ ok: true, was: PropertiesService.getScriptProperties().getProperty("flag:" + d.key) === "1" });
-
-  if (d.action) return json({ ok: false, error: "unknown action" }); // never turn an unknown request into an order row
 
   // Default: an accepted order → one row on the Orders tab
   const sheet = ordersSheet();
   const when = Utilities.formatDate(new Date(d.accepted || Date.now()), TZ, "dd-MMM-yyyy HH:mm");
-  sheet.appendRow(["'" + d.id, when, d.name, "'+" + d.from, d.dish, d.price, d.mode, d.status === "Cancelled" ? "Cancelled" : d.test ? "TEST" : "Paid", [d.address, d.location].filter(String).join("\n")]);
+  sheet.appendRow(["'" + d.id, when, d.name, "'+" + d.from, d.dish, d.price, d.mode, d.status === "Cancelled" ? "Cancelled" : "Paid", [d.address, d.location].filter(String).join("\n")]);
   return ContentService.createTextOutput("ok");
 }
 
@@ -75,7 +71,7 @@ function readMenu(dishes) {
     sh.getRange(2, 5, sh.getLastRow() - 1, 1).setDataValidation(rule);
   }
   const rows = sh.getLastRow() > 1 ? sh.getRange(2, 1, sh.getLastRow() - 1, 5).getValues() : [];
-  return { ok: true, rows: rows.filter((r) => r[0]).map((r) => ({ id: String(r[0]), price: r[3], available: String(r[4]) })), discount: readDiscount(sh), v: 2 };
+  return { ok: true, rows: rows.filter((r) => r[0]).map((r) => ({ id: String(r[0]), price: r[3], available: String(r[4]) })), discount: readDiscount(sh) };
 }
 function readDiscount(sh) {
   const v = sh.getRange("H2:H4").getValues();
@@ -111,21 +107,11 @@ function onEdit(e) {
 function readOrders() {
   const sheet = ordersSheet();
   if (sheet.getLastRow() < 2) return { ok: true, rows: [] };
-  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 9).getValues();
-  return { ok: true, rows: rows.filter((r) => r[0]).map((r) => {
+  const rows = sheet.getRange(2, 1, sheet.getLastRow() - 1, 8).getValues();
+  return { ok: true, rows: rows.filter((r) => r[0] && String(r[7]) !== "Cancelled").map((r) => {
     let t = r[1];
     if (!(t instanceof Date)) { try { t = Utilities.parseDate(String(t), TZ, "dd-MMM-yyyy HH:mm"); } catch (err) { t = null; } }
-    return { t: t ? t.getTime() : 0, amt: Number(String(r[5]).replace(/[^0-9.]/g, "")) || 0, status: String(r[7]),
-             id: String(r[0]), name: String(r[2]), phone: String(r[3]), dish: String(r[4]), mode: String(r[6]), addr: String(r[8]) };
+    return { t: t ? t.getTime() : 0, amt: Number(String(r[5]).replace(/[^0-9.]/g, "")) || 0 };
   }) };
-}
-// Returns whether the key was already set, and sets it (one at a time, so two calls can't both get "false")
-function flag(key) {
-  const lock = LockService.getScriptLock(); lock.waitLock(10000);
-  try {
-    const p = PropertiesService.getScriptProperties(), was = p.getProperty("flag:" + key) === "1";
-    if (!was) p.setProperty("flag:" + key, "1");
-    return { ok: true, was: was };
-  } finally { lock.releaseLock(); }
 }
 function json(o) { return ContentService.createTextOutput(JSON.stringify(o)).setMimeType(ContentService.MimeType.JSON); }

@@ -1,4 +1,4 @@
-// Coastal Vaibhav WhatsApp menu bot (WhatsApp Cloud API webhook). Node 18+, no dependencies.
+// Coastal Vaibhava WhatsApp menu bot (WhatsApp Cloud API webhook). Node 18+, no dependencies.
 // Flow: menu → add dishes to the cart → checkout → Dine-in/Takeaway/Delivery (₹500 or more) → UPI payment → owner accepts → Google Sheet
 //       → owner gets Accept/Reject on WhatsApp → Accept writes the order to Google Sheets.
 // Env vars: VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET (recommended),
@@ -9,28 +9,18 @@ const http = require("http");
 const crypto = require("crypto");
 const fs = require("fs");
 const path = require("path");
-const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder, DISCOUNT, discountName, todayIST, RESTAURANT, cartScreen, UNDO_SECS, searchScreen } = require("./menu.js");
+const { screen, newOrder, orderMsg, mapsLink, CATEGORIES, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, typedOrder, DISCOUNT, discountName, todayIST, RESTAURANT, cartScreen, UNDO_SECS } = require("./menu.js");
 
 const { VERIFY_TOKEN, WHATSAPP_TOKEN, PHONE_NUMBER_ID, APP_SECRET,
         OWNER_NUMBER = "", UPI_ID = "yourname@upi", UPI_NAME = "Coastal Vaibhava",
         PUBLIC_URL = "", SHEET_WEBHOOK_URL, SHEET_SECRET = "", WABA_ID = "", CATALOG_ID = "", OPEN_TIME, CLOSE_TIME,
-        RAZORPAY_KEY_ID = "", RAZORPAY_KEY_SECRET = "", RAZORPAY_WEBHOOK_SECRET = "",
-        ADMIN_NUMBER = "", RESTAURANT_PHONE = "", RESTAURANT_LAT = "12.8951011", RESTAURANT_LNG = "77.6094234", DELIVERY_KM = "5" } = process.env;
+        RESTAURANT_PHONE = "" } = process.env;
 if (OPEN_TIME) HOURS.open = OPEN_TIME;
 if (CLOSE_TIME) HOURS.close = CLOSE_TIME;
 const PORT = process.env.PORT || 3000;
 const GRAPH = "https://graph.facebook.com/v21.0";
 const owner = OWNER_NUMBER.replace(/\D/g, "");
-const admin = ADMIN_NUMBER.replace(/\D/g, ""); // gets sales reports with customer details (no Accept / Reject)
 const callNumber = RESTAURANT_PHONE.replace(/\D/g, "") || owner; // shown when a cancel comes too late
-// Delivery area: the restaurant's Google Maps pin and radius (change with RESTAURANT_LAT / RESTAURANT_LNG / DELIVERY_KM on Render)
-const shop = RESTAURANT_LAT && RESTAURANT_LNG ? { lat: +RESTAURANT_LAT, lng: +RESTAURANT_LNG } : null;
-const maxKm = Number(DELIVERY_KM) || 5;
-function kmFromShop(lat, lng) { // straight-line distance (haversine)
-  const r = (x) => (x * Math.PI) / 180, dLat = r(lat - shop.lat), dLng = r(lng - shop.lng);
-  const h = Math.sin(dLat / 2) ** 2 + Math.cos(r(shop.lat)) * Math.cos(r(lat)) * Math.sin(dLng / 2) ** 2;
-  return 12742 * Math.asin(Math.sqrt(h));
-}
 const UNDO_MS = Number(process.env.UNDO_SECONDS || UNDO_SECS) * 1000;
 
 // Orders live in memory: fine for a demo. A restart clears unfinished orders (accepted ones are in the sheet).
@@ -79,8 +69,7 @@ async function graph(method, pathq, body) {
   return { ok: res.ok, out };
 }
 async function setupFlows() {
-  // Quantity forms need Meta business verification, so they are only tried with FORMS=on (WABA_ID alone is used for the report template)
-  if (!WABA_ID || process.env.FORMS !== "on") { console.log("Quantity forms off (set WABA_ID and FORMS=on after business verification)."); return; }
+  if (!WABA_ID) { console.log("WABA_ID not set: categories use photo cards + 'How many?' instead of the quantity form."); return; }
   try {
     const list = await graph("GET", `${WABA_ID}/flows?fields=id,name,status&limit=200`);
     if (!list.ok) console.error("Could not list WhatsApp Flows (will try to create them anyway):", JSON.stringify(list.out).slice(0, 300));
@@ -123,9 +112,8 @@ function toFlow(to, c) {
 // The bot fills the catalog itself from menu.js (+ the sheet's prices) and marks dishes in/out of stock.
 // The token needs the catalog_management permission. Product id in the catalog = dish id (veg_0, seafood_5 ...).
 function baseImage(d) { const a = d.available; d.available = true; const u = photoUrl(d); d.available = a; return u || ""; }
-// A product's website link (if WhatsApp shows it) leads back to this chat, not a web page.
 const catalogItem = (d) => ({ id: d.id, title: d.name, description: d.desc, availability: d.available ? "in stock" : "out of stock",
-  condition: "new", price: `${d.price}.00 INR`, link: botNumber ? `https://wa.me/${botNumber}` : (PUBLIC_URL || "https://www.whatsapp.com"), image_link: baseImage(d), brand: UPI_NAME });
+  condition: "new", price: `${d.price}.00 INR`, link: PUBLIC_URL || "https://www.whatsapp.com", image_link: baseImage(d), brand: UPI_NAME });
 async function catalogBatch(dishes) {
   if (!CATALOG_ID) return false;
   try {
@@ -144,20 +132,19 @@ async function syncCatalog() {
 }
 // Welcome is followed by this: a "View items" button that opens the whole menu inside WhatsApp.
 const catalogMessage = (to) => ({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
-  type: "catalog_message", body: { text: "🛒 *Order from the full menu*\nTap *View catalog*, add dishes with *+* and *−* to set how many, then open your cart 🛒 and tap *Send to business*." },
+  type: "catalog_message", body: { text: "🛒 *Order from the full menu*\nTap *View catalog*, add dishes with *+* and *−* to set how many, then open your cart and tap *Send*." },
   action: { name: "catalog_message", parameters: { thumbnail_product_retailer_id: (allDishes().find((d) => d.available) || allDishes()[0]).id } } } });
 // A category opens as a list from the catalog (photos, prices, + / −).
 let catalogOffUntil = 0;
 function toProductList(to, c) {
   if (!CATALOG_ID) return null;
-  const sections = c.sections || [{ title: c.title.replace(/^\S+\s/, ""), dishes: c.dishes }];
-  const off = sections.flatMap((x) => x.dishes).filter((d) => !d.available).map((d) => d.name);
+  const off = c.dishes.filter((d) => !d.available).map((d) => d.name);
   return { messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
     type: "product_list", header: { type: "text", text: c.title.slice(0, 60) },
-    body: { text: ((c.body || "Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart 🛒 and tap *Send to business*. " +
-      "You can add dishes from other categories to the same cart.") + (off.length ? `\n\n${NA}: ${off.join(", ")}` : "")).slice(0, 1024) },
-    action: { catalog_id: CATALOG_ID, sections: sections.map((x) => ({ title: x.title.slice(0, 24),
-      product_items: x.dishes.map((d) => ({ product_retailer_id: d.id })) })) } } };
+    body: { text: ("Tap *View items*, add dishes with *+* and *−* to choose how many, then open your cart and tap *Send*. " +
+      "You can add dishes from other categories to the same cart." + (off.length ? `\n\n${NA}: ${off.join(", ")}` : "")).slice(0, 1024) },
+    action: { catalog_id: CATALOG_ID, sections: [{ title: c.title.replace(/^\\S+\\s/, "").slice(0, 24),
+      product_items: c.dishes.map((d) => ({ product_retailer_id: d.id })) }] } } };
 }
 
 // ---------- WhatsApp sending ----------
@@ -171,23 +158,18 @@ function toWhatsApp(to, s) {
     action: { buttons: s.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
   if (s.list) return { ...base, type: "interactive", interactive: {
     type: "list", body: { text: s.text },
-    action: { button: s.list.button, sections: [{ title: s.list.section || "Dishes", rows: s.list.rows }] } } };
+    action: { button: s.list.button, sections: [{ title: "Dishes", rows: s.list.rows }] } } };
   if (s.buttons) return { ...base, type: "interactive", interactive: {
     type: "button", body: { text: s.text },
     action: { buttons: s.buttons.map((b) => ({ type: "reply", reply: { id: b.id, title: b.title } })) } } };
   return { ...base, type: "text", text: { body: s.text } };
 }
 async function send(payload) {
-  const t0 = Date.now();
-  let res;
-  try {
-    res = await fetch(`${GRAPH}/${PHONE_NUMBER_ID}/messages`, {
-      method: "POST",
-      headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
-      body: JSON.stringify(payload), signal: AbortSignal.timeout(15000),
-    });
-  } catch (e) { console.error(`[time] OUT to ${payload.to} FAILED after ${Date.now() - t0} ms:`, e.message); return false; }
-  console.log(`[time] OUT to ${payload.to} ${payload.interactive?.type || payload.type} ${res.ok ? "ok" : "FAILED " + res.status} in ${Date.now() - t0} ms`);
+  const res = await fetch(`${GRAPH}/${PHONE_NUMBER_ID}/messages`, {
+    method: "POST",
+    headers: { Authorization: `Bearer ${WHATSAPP_TOKEN}`, "Content-Type": "application/json" },
+    body: JSON.stringify(payload),
+  });
   if (!res.ok) console.error("Send failed:", payload.to, res.status, await res.text());
   return res.ok;
 }
@@ -198,18 +180,7 @@ async function say(to, s) {
     catalogOffUntil = Date.now() + 5 * 60000; // e.g. dishes still under Meta's review: photo cards for 5 minutes, then try again
     console.error("Catalog list refused: using photo cards for 5 minutes, then trying the catalog again.");
   }
-  if (s.fullMenu) {
-    // "Hi": WhatsApp's "View catalog" with every dish, veg and non-veg, in one cart.
-    if (CATALOG_ID && Date.now() > catalogOffUntil) {
-      const thumb = allDishes().find((d) => d.available) || allDishes()[0];
-      if (await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
-        type: "catalog_message", body: { text: s.text.slice(0, 1024) },
-        action: { name: "catalog_message", parameters: { thumbnail_product_retailer_id: thumb.id } } } })) return true;
-      catalogOffUntil = Date.now() + 5 * 60000;
-      console.error("Catalog message refused: using the category list for 5 minutes, then trying the catalog again.");
-    }
-    return send(toWhatsApp(to, { text: s.textNoCatalog, list: s.list }));
-  }
+  if (s.menuLink) { const ok = await send(toWhatsApp(to, s)); return ok; }
   const form = s.cards && toFlow(to, s.cards);
   if (form) {
     if (await send(form)) return true;
@@ -230,7 +201,7 @@ async function saveToSheet(o) {
   if (!SHEET_WEBHOOK_URL) { console.log("SHEET_WEBHOOK_URL not set; order not saved:", o.id); return false; }
   try {
     const res = await fetch(SHEET_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ secret: SHEET_SECRET, ...o, ...(o.typedAddr ? { address: `${o.address} (typed by customer, no map pin)`, location: "" } : {}) }) });
+      body: JSON.stringify({ secret: SHEET_SECRET, ...o }) });
     const out = await res.text();
     if (!res.ok || !out.includes("ok")) { console.error("Sheet failed:", res.status, out.slice(0, 200)); return false; }
     return true;
@@ -240,10 +211,8 @@ async function saveToSheet(o) {
 // ---------- Dish availability (owner control, saved in the sheet's "Menu" tab) ----------
 // The sheet keeps it across restarts; edits made in the sheet are picked up within a minute.
 let menuLoadedAt = 0;
-let sheetV2 = false; // the pasted apps-script.gs knows "flag" / "getflag" (an older one would add them as order rows)
 async function sheetCall(body) {
   if (!SHEET_WEBHOOK_URL) return null;
-  if ((body.action === "flag" || body.action === "getflag") && !sheetV2) return null;
   try {
     const res = await fetch(SHEET_WEBHOOK_URL, { method: "POST", headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ secret: SHEET_SECRET, ...body }), signal: AbortSignal.timeout(10000) });
@@ -299,8 +268,7 @@ async function salesReport() {
   const day0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()) - IST;
   const week0 = day0 - ((now.getUTCDay() + 6) % 7) * 86400000;
   const month0 = Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), 1) - IST;
-  const paidRows = res.rows.filter((x) => !x.status || x.status === "Paid");
-  const sum = (from) => { const r = paidRows.filter((x) => x.t >= from); return [r.length, r.reduce((s, x) => s + x.amt, 0)]; };
+  const sum = (from) => { const r = res.rows.filter((x) => x.t >= from); return [r.length, r.reduce((s, x) => s + x.amt, 0)]; };
   const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
   const line = (label, [n, amt]) => `${label}: *${n}* order${n === 1 ? "" : "s"} · *${inr(amt)}*`;
   const monthName = now.toLocaleString("en-IN", { month: "long", timeZone: "UTC" });
@@ -313,134 +281,12 @@ async function salesReport() {
   };
 }
 
-// ---------- WhatsApp profile photo (the banner at the top of the catalog) ----------
-// Uses images/profile.jpg (or .png) if you add one, else PROFILE_PHOTO_URL, else a seafood thali photo
-// (Unsplash licence: free for commercial use). Uploaded once per photo; the sheet remembers it. PROFILE_PHOTO=off skips it.
-const DEFAULT_PROFILE_PHOTO = "https://images.unsplash.com/photo-1786227905994-235e1799292e?w=640&h=640&fit=crop&fm=jpg&q=85";
-async function setProfilePhoto() {
-  if (process.env.PROFILE_PHOTO === "off" || !WHATSAPP_TOKEN || !PHONE_NUMBER_ID) return;
-  try {
-    let bytes, type = "image/jpeg";
-    const local = ["jpg", "jpeg", "png"].map((e) => path.join(IMG_DIR, `profile.${e}`)).find((f) => fs.existsSync(f));
-    if (local) { bytes = fs.readFileSync(local); if (local.endsWith(".png")) type = "image/png"; }
-    else {
-      const r = await fetch(process.env.PROFILE_PHOTO_URL || DEFAULT_PROFILE_PHOTO, { signal: AbortSignal.timeout(20000) });
-      if (!r.ok) return console.error("Profile photo: could not download it:", r.status);
-      bytes = Buffer.from(await r.arrayBuffer()); type = r.headers.get("content-type") || type;
-    }
-    const key = "profile:" + crypto.createHash("sha256").update(bytes).digest("hex").slice(0, 16);
-    const done = await sheetCall({ action: "getflag", key });
-    if (done && done.was) return;
-    let appId = process.env.META_APP_ID;
-    if (!appId) { const a = await graph("GET", "app"); appId = a.ok && a.out.id; }
-    if (!appId) return console.error("Profile photo: couldn't find the Meta app id (add META_APP_ID on Render).");
-    const up = await graph("POST", `${appId}/uploads?file_name=profile&file_length=${bytes.length}&file_type=${encodeURIComponent(type)}`);
-    if (!up.ok || !up.out.id) return console.error("Profile photo: upload session refused:", JSON.stringify(up.out).slice(0, 200));
-    const res = await fetch(`${GRAPH}/${up.out.id}`, { method: "POST", headers: { Authorization: `OAuth ${WHATSAPP_TOKEN}`, file_offset: "0" }, body: bytes });
-    const h = (await res.json().catch(() => ({}))).h;
-    if (!h) return console.error("Profile photo: upload failed:", res.status);
-    const set = await graph("POST", `${PHONE_NUMBER_ID}/whatsapp_business_profile`, { messaging_product: "whatsapp", profile_picture_handle: h });
-    if (!set.ok) return console.error("Profile photo: WhatsApp refused it:", JSON.stringify(set.out).slice(0, 200));
-    await sheetCall({ action: "flag", key });
-    console.log("Profile photo set on WhatsApp.");
-  } catch (e) { console.error("Profile photo error:", e.message); }
-}
-
-// ---------- Admin report (ADMIN_NUMBER): totals plus every order with the customer's details ----------
-const IST_MS = 330 * 60000;
-const toMinutes = (hm) => { const [h, m] = String(hm).split(":").map(Number); return h * 60 + (m || 0); };
-const istDayStart = (ms) => { const d = new Date(ms + IST_MS); return Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate()) - IST_MS; };
-const fmtIST = (ms, withTime) => new Date(ms + IST_MS).toLocaleString("en-IN", { day: "numeric", month: "short", year: withTime ? undefined : "numeric",
-  ...(withTime ? { hour: "numeric", minute: "2-digit", hour12: true } : {}), timeZone: "UTC" });
-function reportPeriod(word, now = Date.now()) {
-  const day0 = istDayStart(now), d = new Date(now + IST_MS);
-  if (/yest/.test(word)) return { from: day0 - 86400000, to: day0, label: `Yesterday (${fmtIST(day0 - 86400000)})` };
-  if (/week/.test(word)) return { from: day0 - ((d.getUTCDay() + 6) % 7) * 86400000, to: now + 1, label: "This week (from Monday)" };
-  if (/month/.test(word)) return { from: Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), 1) - IST_MS, to: now + 1,
-    label: d.toLocaleString("en-IN", { month: "long", year: "numeric", timeZone: "UTC" }) };
-  return { from: day0, to: now + 1, label: `Today (${fmtIST(day0)})` };
-}
-// Returns a list of message texts (each under WhatsApp's 4,096-character limit), or null if the sheet can't be read
-async function adminReport(period) {
-  const res = await sheetCall({ action: "report" });
-  if (!res || !res.ok) return null;
-  const inr = (n) => "₹" + Math.round(n).toLocaleString("en-IN");
-  const rows = res.rows.filter((x) => x.t >= period.from && x.t < period.to).sort((a, b) => a.t - b.t);
-  const paid = rows.filter((x) => !x.status || x.status === "Paid"), other = rows.filter((x) => x.status && x.status !== "Paid");
-  const total = paid.reduce((t, x) => t + x.amt, 0);
-  const head = `📊 *Sales report: ${period.label}*\n\n✅ Orders: *${paid.length}*\n💰 Total paid: *${inr(total)}*` +
-    (paid.length ? `\n📈 Average: ${inr(total / paid.length)}` : "") +
-    (other.length ? `\n➖ Not counted: ${other.length} (${[...new Set(other.map((x) => x.status))].join(", ")})` : "") +
-    (paid.length ? "\n\n🧾 *Orders and customers*" : "\n\nNo paid orders in this period.");
-  const blocks = paid.map((x, i) => `*${i + 1}. #${x.id.replace(/^'/, "")}* · ${fmtIST(x.t, true)}\n👤 ${x.name || "Customer"} · ${x.phone.replace(/^'/, "")}\n🍽️ ${x.dish}\n💰 ${inr(x.amt)} · ${x.mode}` +
-    (x.addr ? `\n📍 ${x.addr.replace(/\n/g, " · ")}` : ""));
-  if (other.length) blocks.push("➖ *Not counted*\n" + other.map((x) => `#${x.id.replace(/^'/, "")} · ${x.status} · ${inr(x.amt)} · ${x.name || ""} ${x.phone.replace(/^'/, "")}`).join("\n"));
-  const msgs = [head];
-  for (const b of blocks) { const last = msgs.length - 1;
-    if ((msgs[last] + "\n\n" + b).length > 3800) msgs.push(b.slice(0, 3800)); else msgs[last] += "\n\n" + b; }
-  msgs[msgs.length - 1] += "\n\nType *report*, *report yesterday*, *report week* or *report month*.";
-  return { msgs, count: paid.length, total: inr(total) };
-}
-async function sendAdminReport(to, period) {
-  const r = await adminReport(period);
-  if (!r) return say(to, { text: "⚠️ Couldn't read the orders sheet. If you just updated apps-script.gs, deploy it as a *New version*." });
-  let ok = true; for (const m of r.msgs) ok = (await send({ messaging_product: "whatsapp", to, type: "text", text: { body: m } })) && ok;
-  return ok ? r : null;
-}
-// Daily report to the admin, 15 minutes after closing time. Sent once per day: the sheet remembers it across restarts.
-// WhatsApp only delivers ordinary messages within 24 hours of the admin's last message, so if it can't be delivered,
-// a short approved template goes out instead (if Meta approved it), and the full report follows the admin's next message.
-// Daily reports that were due but not delivered (last 2 days), sent when the admin writes to the bot
-async function sendMissedReports(now = Date.now()) {
-  if (!SHEET_WEBHOOK_URL) return;
-  const openM = toMinutes(HOURS.open), closeRaw = toMinutes(HOURS.close), closeM = closeRaw <= openM ? closeRaw + 1440 : closeRaw;
-  for (const back of [2, 1, 0]) {
-    const day = istDayStart(now) - back * 86400000, due = day + (closeM + 15) * 60000;
-    if (now < due) continue;
-    const date = new Date(day + IST_MS).toISOString().slice(0, 10);
-    const tried = await sheetCall({ action: "getflag", key: "daily:" + date });
-    if (!tried || !tried.ok || !tried.was) continue;
-    const done = await sheetCall({ action: "flag", key: "delivered:" + date });
-    if (!done || !done.ok || done.was) continue;
-    await sendAdminReport(admin, { from: day + openM * 60000, to: due, label: `${fmtIST(day)} (daily)` });
-  }
-}
-const REPORT_TEMPLATE = "daily_sales_report";
-async function ensureReportTemplate() {
-  if (!admin || !WABA_ID) return;
-  const have = await graph("GET", `${WABA_ID}/message_templates?name=${REPORT_TEMPLATE}`).catch(() => null);
-  if (have && have.ok && (have.out.data || []).length) return;
-  const r = await graph("POST", `${WABA_ID}/message_templates`, { name: REPORT_TEMPLATE, language: "en", category: "UTILITY",
-    components: [{ type: "BODY", text: "Daily sales report for {{1}}: {{2}} paid orders, total {{3}}. Reply report to see each order with the customer details.",
-      example: { body_text: [["23 Dec 2026", "12", "₹8,450"]] } }] }).catch(() => null);
-  console.log(r && r.ok ? "Daily report template sent to Meta for approval." : "Could not create the daily report template:", r && !r.ok ? JSON.stringify(r.out).slice(0, 200) : "");
-}
-async function dailyReportTick(now = Date.now()) {
-  if (!admin || !SHEET_WEBHOOK_URL) return;
-  const openM = toMinutes(HOURS.open), closeRaw = toMinutes(HOURS.close), closeM = closeRaw <= openM ? closeRaw + 1440 : closeRaw;
-  for (const back of [1, 0]) {
-    const day = istDayStart(now) - back * 86400000, due = day + (closeM + 15) * 60000;
-    if (now < due || now - due > 12 * 3600000) continue; // only a report that fell due in the last 12 hours
-    const key = "daily:" + new Date(day + IST_MS).toISOString().slice(0, 10);
-    const f = await sheetCall({ action: "flag", key });
-    if (!f || !f.ok || f.was) continue; // already sent (or the sheet can't remember it yet)
-    const period = { from: day + openM * 60000, to: due, label: `${fmtIST(day)} (daily)` };
-    const r = await sendAdminReport(admin, period);
-    if (r) { await sheetCall({ action: "flag", key: "delivered:" + key.slice(6) }); continue; }
-    // Not delivered: it goes out the next time the admin writes (remembered in the sheet, so a restart doesn't lose it)
-    const sum = await adminReport(period);
-    if (sum) await send({ messaging_product: "whatsapp", to: admin, type: "template", template: { name: REPORT_TEMPLATE, language: { code: "en" },
-      components: [{ type: "body", parameters: [{ type: "text", text: fmtIST(day) }, { type: "text", text: String(sum.count) }, { type: "text", text: sum.total }] }] } });
-  }
-}
-
 async function loadMenu(force) {
   if (!force && Date.now() - menuLoadedAt < 60000) return;
   menuLoadedAt = Date.now();
   const res = await sheetCall({ action: "menu",
     dishes: allDishes().map((d) => ({ id: d.id, name: d.name, category: d.id.split("_")[0], price: d.price })) });
   if (!res || !Array.isArray(res.rows)) return console.error("Menu tab not readable (update apps-script.gs?):", String(res).slice(0, 120));
-  if (res.v >= 2) sheetV2 = true; else if (!sheetV2) console.error("apps-script.gs is an older version: paste the new one so the daily report and profile photo can remember what they did.");
   const changed = [];
   for (const r of res.rows) {
     const d = findDish(String(r.id || "")); if (!d) continue;
@@ -519,115 +365,25 @@ async function reverseGeocode(lat, lng) {
 const carts = new Map(); // customer number → { dishId: quantity }
 const cartOf = (n) => { if (!carts.has(n)) carts.set(n, {}); return carts.get(n); };
 const lastOrder = new Map(); // customer number → latest order id
-let botNumber = (process.env.BOT_NUMBER || "").replace(/\D/g, ""); // for the "back to WhatsApp" link
-// Makes sure the WhatsApp account (WABA_ID) sends its messages to this app's webhook. Safe to repeat.
-async function subscribeWaba() {
-  if (!WABA_ID || !WHATSAPP_TOKEN) return;
-  const r = await graph("POST", `${WABA_ID}/subscribed_apps`).catch((e) => ({ out: { error: { message: e.message } } }));
-  console.log(r.ok ? "[number] Webhook subscribed for WhatsApp account " + WABA_ID
-    : "[number] Couldn't subscribe the webhook for WABA_ID: " + ((r.out.error && r.out.error.message) || "unknown error"));
-}
-async function findBotNumber() {
-  if (botNumber || !PHONE_NUMBER_ID || !WHATSAPP_TOKEN) return;
-  // Logs which number the bot is running on, so it's easy to tell Meta's test number from the restaurant's own.
-  let r = await graph("GET", `${PHONE_NUMBER_ID}?fields=display_phone_number,verified_name,name_status,status,platform_type,account_mode,quality_rating,code_verification_status`).catch(() => null);
-  if (!r || !r.out || !r.out.display_phone_number) r = await graph("GET", `${PHONE_NUMBER_ID}?fields=display_phone_number,verified_name`).catch(() => null);
-  const n = (r && r.out) || {};
-  if (n.display_phone_number) botNumber = n.display_phone_number.replace(/\D/g, "");
-  console.log(`[number] Bot number ${n.display_phone_number || "?"}, name "${n.verified_name || "?"}"` +
-    ["name_status", "status", "platform_type", "account_mode", "quality_rating", "code_verification_status"]
-      .filter((k) => n[k]).map((k) => `, ${k} ${n[k]}`).join(""));
-}
-// ---------- Razorpay (on when RAZORPAY_KEY_ID / _SECRET / _WEBHOOK_SECRET are set on Render) ----------
-// The Pay button opens a Razorpay payment link for the exact amount. Razorpay tells the bot when it's paid
-// (webhook "payment_link.paid"), so the customer never has to tap "I've paid".
-const razorpayOn = !!(RAZORPAY_KEY_ID && RAZORPAY_KEY_SECRET && RAZORPAY_WEBHOOK_SECRET);
-const rzpTest = RAZORPAY_KEY_ID.startsWith("rzp_test_"); // test keys: no real money, orders are marked TEST
-const seenEvents = new Set();
-async function razorpayLink(o) {
-  const n = (k, v) => [k, String(v || "").slice(0, 250)];
-  const body = {
-    amount: Math.round(o.price * 100), currency: "INR", accept_partial: false, reference_id: o.id,
-    description: `${RESTAURANT} order #${o.id}`.slice(0, 2048),
-    customer: { contact: "+" + o.from, ...(o.name ? { name: o.name.slice(0, 50) } : {}) },
-    notify: { sms: false, email: false }, reminder_enable: false,
-    expire_by: Math.floor(Date.now() / 1000) + 20 * 60, // Razorpay needs at least 15 minutes
-    ...(PUBLIC_URL ? { callback_url: `${PUBLIC_URL}/paid/${o.id}`, callback_method: "get" } : {}),
-    // Kept with the payment, so the order can be rebuilt if the bot restarted before the payment came in
-    notes: Object.fromEntries([n("order_id", o.id), n("from", o.from), n("name", o.name), n("mode", o.mode), n("price", o.price),
-      n("dish", o.dish), n("lines", o.lines), n("address", o.address), n("location", o.location), n("km", o.km || "")]),
-  };
-  try {
-    const res = await fetch("https://api.razorpay.com/v1/payment_links", { method: "POST",
-      headers: { Authorization: "Basic " + Buffer.from(`${RAZORPAY_KEY_ID}:${RAZORPAY_KEY_SECRET}`).toString("base64"), "Content-Type": "application/json" },
-      body: JSON.stringify(body), signal: AbortSignal.timeout(15000) });
-    const out = await res.json().catch(() => ({}));
-    if (!res.ok || !out.short_url) { console.error("Razorpay link failed:", res.status, JSON.stringify(out).slice(0, 300)); return null; }
-    o.rzpLinkId = out.id; return out.short_url;
-  } catch (e) { console.error("Razorpay error:", e.message); return null; }
-}
-async function razorpayEvent(raw, sig, eventId) {
-  const expected = crypto.createHmac("sha256", RAZORPAY_WEBHOOK_SECRET).update(raw).digest("hex");
-  if (!sig || sig.length !== expected.length || !crypto.timingSafeEqual(Buffer.from(sig), Buffer.from(expected))) return 401;
-  if (eventId && seenEvents.has(eventId)) return 200; // Razorpay retries: handle each event once
-  if (eventId) { seenEvents.add(eventId); if (seenEvents.size > 5000) seenEvents.clear(); }
-  let ev = {}; try { ev = JSON.parse(raw); } catch { return 400; }
-  const link = ev.payload?.payment_link?.entity || {}, pay = ev.payload?.payment?.entity || {};
-  const notes = link.notes || {}, id = String(link.reference_id || notes.order_id || "");
-  if (!id) return 200;
-  let o = orders.get(id);
-  if (!o && notes.from) { // the bot restarted after the link was sent: rebuild the order from the payment's notes
-    o = { id, from: String(notes.from), name: notes.name || "", mode: notes.mode || "Takeaway", price: Number(notes.price) || link.amount / 100,
-          dish: notes.dish || "", lines: notes.lines || "", address: notes.address || "", location: notes.location || "", km: Number(notes.km) || 0,
-          status: "awaiting_payment", created: new Date().toISOString(), rzpLinkId: link.id };
-    orders.set(id, o);
-  }
-  if (!o) return 200;
-  if (ev.event === "payment_link.paid") {
-    const paid = Number(link.amount_paid || pay.amount || 0);
-    if (paid < Math.round(o.price * 100)) { console.error("Razorpay: amount short for", id, paid); return 200; }
-    o.paymentId = pay.id || ""; o.rzpPaid = true;
-    if (rzpTest && !o.test) { o.test = true; o.dish = "[TEST] " + o.dish; } // shows in the sheet and the owner alert
-    if (o.status === "awaiting_payment") { awaitingLocation.delete(o.from); awaitingAddress.delete(o.from);
-      await markPaid(o.from, o, o.test ? "🧪 TEST payment (Razorpay test mode, no real money)" : `Paid online (Razorpay${o.paymentId ? " " + o.paymentId : ""})`); }
-    else if (["cancelled", "expired", "rejected"].includes(o.status)) { // paid after the order ended: refund by hand
-      await say(o.from, { text: `We received ₹${paid / 100} for order #${id}, but that order was already ${o.status}. The restaurant will refund it to you shortly.` });
-      if (owner) await say(owner, { text: `⚠️ ₹${paid / 100} was paid for order #${id}, which was already ${o.status}.\nRefund it to +${o.from} (Razorpay payment ${o.paymentId}).` });
-    }
-  } else if (ev.event === "payment_link.expired" || ev.event === "payment_link.cancelled") {
-    if (o.status === "awaiting_payment") { o.status = "expired"; awaitingLocation.delete(o.from); awaitingAddress.delete(o.from);
-      await say(o.from, { text: `⌛ The payment link for order #${id} has expired, so the order is cancelled.\n\nSend *Hi* any time to order again.` }); }
-  }
-  return 200;
-}
-function paidPage() {
-  const wa = botNumber ? `https://wa.me/${botNumber}` : "";
-  return `<!DOCTYPE html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Thank you</title>
-<style>body{font:17px system-ui;text-align:center;padding:50px 20px;color:#111}a{display:inline-block;background:#0a7d4f;color:#fff;padding:15px 28px;border-radius:30px;text-decoration:none;font-weight:600;margin-top:20px}</style></head>
-<body><h2>🙏 Thank you!</h2><p>Your payment is being confirmed. You'll get the update on WhatsApp in a moment.</p>${wa ? `<a href="${wa}">Back to WhatsApp</a><script>setTimeout(()=>{location.href=${JSON.stringify(wa)}},2500)</script>` : ""}</body></html>`;
-}
-
 async function askPayment(to, o) {
   lastOrder.set(to, o.id);
-  if (razorpayOn) {
-    const url = await razorpayLink(o);
-    if (url && await send({ messaging_product: "whatsapp", recipient_type: "individual", to, type: "interactive", interactive: {
-      type: "cta_url", body: { text: orderMsg.payOnline(o) },
-      action: { name: "cta_url", parameters: { display_text: `Pay ₹${o.price}`.slice(0, 20), url } } } })) return;
-    // Razorpay unreachable: fall back to the UPI payment below
-  }
   if (PUBLIC_URL && await payButton(to, o)) return;
   return say(to, orderMsg.pay(o, UPI_ID, UPI_NAME));
 }
-// Paid: one confirmation to the customer, and the owner's alert right away (no cancel window any more).
+// After "I've paid" the customer gets 20 seconds to cancel. Only then does the owner (the kitchen) see the order.
 async function markPaid(from, o, via) {
-  o.status = "awaiting_owner"; o.payVia = via;
-  await say(from, orderMsg.placedNow(o));
+  o.status = "placed_hold"; o.payVia = via; o.holdUntil = Date.now() + UNDO_MS;
+  await say(from, orderMsg.placed(o, Math.round(UNDO_MS / 1000)));
+  setTimeout(() => releaseOrder(o).catch((e) => console.error("Release failed", o.id, e)), UNDO_MS);
+}
+async function releaseOrder(o) {
+  if (o.status !== "placed_hold") return; // cancelled in time
+  o.status = "awaiting_owner";
+  await say(o.from, orderMsg.waiting(o));
   if (!owner) return console.error("OWNER_NUMBER not set; order", o.id, "waits forever");
   const ok = await say(owner, orderMsg.owner(o));
   if (!ok) console.error("Could not reach the owner. They must message this number once every 24 hours.");
 }
-// Old messages may still carry the 20-second "Cancel order" button; a tap gets the "call us" reply in undoOrder.
 async function undoOrder(from, o) {
   if (o.status !== "placed_hold" || Date.now() > o.holdUntil) return say(from, orderMsg.tooLate(o, callNumber));
   o.status = "cancelled"; o.cancelled = new Date().toISOString();
@@ -637,25 +393,16 @@ async function undoOrder(from, o) {
 }
 const GREETINGS = ["hi", "hii", "hello", "hey", "menu", "start", "hai"];
 const TYPED = { veg: "veg", "1": "veg", "non veg": "nonveg", nonveg: "nonveg", "non-veg": "nonveg", "2": "nonveg",
-                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton", cart: "cart", checkout: "checkout", clear: "clear", "clear cart": "clear",
-                contact: "contact", table: "contact", call: "contact", "book table": "contact",
-                edit: "edit", "edit cart": "edit", change: "edit", quantity: "edit" };
+                seafood: "seafood", fish: "seafood", chicken: "chicken", mutton: "mutton", cart: "cart", checkout: "checkout" };
 
 async function handle(msg, name) {
   const from = msg.from;
-  // Refresh prices/stock from the sheet in the background: the reply never waits for Google.
-  loadMenu().catch((e) => console.error("Menu refresh failed:", e.message));
+  await loadMenu();
   const tapped = msg.type === "interactive" ? (msg.interactive.button_reply || msg.interactive.list_reply || {}).id
     : msg.type === "button" ? msg.button?.payload : null; // carousel quick replies may arrive either way
   const text = msg.type === "text" ? msg.text.body.trim() : "";
   const [kind, a, b] = (tapped || "").split(":");
 
-  // Admin: reports with customer details (only this number gets them)
-  if (admin && from === admin) {
-    await sendMissedReports().catch((e) => console.error("Missed reports:", e.message));
-    const m = text.toLowerCase().trim().match(/^(report|reports|sales|summary)\b\s*(.*)$/);
-    if (m || kind === "report") return sendAdminReport(admin, reportPeriod(m ? m[2] : ""));
-  }
   // Owner taps Accept / Reject
   if (owner && from === owner && (kind === "accept" || kind === "reject")) {
     const o = orders.get(a);
@@ -686,7 +433,7 @@ async function handle(msg, name) {
 
   // Outside opening hours: customers get the "not accepting orders" message.
   // An order that's already under way (paying, sharing the location) can still finish.
-  const finishing = ["paid", "cancel", "undo", "relocate", "totake", "farcancel", "addr_ok", "addr_edit", "contact"].includes(kind)
+  const finishing = ["paid", "cancel", "undo", "addr_ok", "addr_edit", "contact"].includes(kind)
     || awaitingLocation.has(from) || awaitingAddress.has(from) || /^(paid|i paid|i have paid|payment done|done)$/i.test(text);
   if (from !== owner && !isOpen() && !finishing) return say(from, closedScreen());
 
@@ -700,10 +447,7 @@ async function handle(msg, name) {
       cart[d.id] = (cart[d.id] || 0) + n; added.push(`${n} × ${d.name}`);
     }
     if (na.length) await say(from, { text: `😔 Not available right now, so I left out: ${na.join(", ")}` });
-    // Quantities were set in WhatsApp's own cart (− / +), so go straight to checkout: all inside WhatsApp
-    if (!added.length) return say(from, screen("main", cart));
-    const co = screen("checkout", cart);
-    return say(from, { ...co, text: `✅ Added ${added.join(", ")}\n\n` + co.text });
+    return say(from, added.length ? cartScreen(cart, `✅ Added ${added.join(", ")}`) : screen("main", cart));
   }
 
   // Customer submits the quantity form → add the dishes to the cart
@@ -727,31 +471,11 @@ async function handle(msg, name) {
   if (locId && msg.type === "location") {
     const o = orders.get(locId); awaitingLocation.delete(from);
     const l = msg.location;
-    if (shop) {
-      const km = kmFromShop(+l.latitude, +l.longitude); o.km = Math.round(km * 10) / 10;
-      if (km > maxKm) return say(from, orderMsg.tooFar(o, km, maxKm)); // no address or payment step
-    }
-    o.location = mapsLink(l.latitude, l.longitude); o.typedAddr = false;
+    o.location = mapsLink(l.latitude, l.longitude);
     o.address = [l.name, l.address].filter(Boolean).join(", ") || await reverseGeocode(l.latitude, l.longitude) || "";
     return say(from, orderMsg.confirmAddress(o));
   }
   if (locId && !tapped && !GREETINGS.includes(text.toLowerCase())) return say(from, orderMsg.location(orders.get(locId)));
-
-  // Pin outside the delivery area: another location, switch to Takeaway, or cancel
-  if (["relocate", "totake", "farcancel"].includes(kind)) {
-    const o = orders.get(a);
-    if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
-    if (kind === "relocate") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
-    awaitingLocation.delete(from);
-    if (kind === "totake") { o.mode = "Takeaway"; o.location = ""; o.address = ""; return askPayment(from, o); }
-    o.status = "cancelled"; // the cart was emptied when the order was made, so nothing carries over
-    return say(from, orderMsg.farCancelled(o, maxKm));
-  }
-  // Typed "location" while correcting the address: share a new pin instead
-  if (awaitingAddress.has(from) && /^(location|send location|pin)$/i.test(text)) {
-    const o = orders.get(awaitingAddress.get(from)); awaitingAddress.delete(from);
-    if (o && o.status === "awaiting_payment") { awaitingLocation.set(from, o.id); return say(from, orderMsg.location(o)); }
-  }
 
   // Confirm or update the address
   if (kind === "addr_ok" || kind === "addr_edit") {
@@ -764,8 +488,7 @@ async function handle(msg, name) {
   const addrId = awaitingAddress.get(from);
   if (addrId && text && !tapped && !GREETINGS.includes(text.toLowerCase())) {
     const o = orders.get(addrId); awaitingAddress.delete(from);
-    // A typed address replaces the pin: the old map link would send the rider to the wrong place
-    o.address = text.slice(0, 300); o.location = ""; o.km = 0; o.typedAddr = true;
+    o.address = text.slice(0, 300);
     return say(from, orderMsg.confirmAddress(o));
   }
   if (kind === "undo") {
@@ -776,7 +499,6 @@ async function handle(msg, name) {
   if (kind === "paid" || kind === "cancel") {
     const o = orders.get(a);
     if (!o || o.from !== from || o.status !== "awaiting_payment") return say(from, screen("main"));
-    if (kind === "paid" && o.rzpLinkId) return say(from, orderMsg.rzpWait(o)); // Razorpay confirms it, not the button
     if (kind === "cancel") { o.status = "cancelled"; return say(from, orderMsg.cancelled(o)); }
     // "I've paid" goes straight to the owner. A UPI link can't report back, so the owner checks their UPI app.
     return markPaid(from, o, o.payOpened ? "Opened the UPI pay link, then tapped I've paid" : "Tapped I've paid");
@@ -785,7 +507,6 @@ async function handle(msg, name) {
   // Typed "paid" after paying by hand to the UPI ID
   if (["paid", "i paid", "i have paid", "payment done", "done"].includes(text.toLowerCase())) {
     const o = orders.get(lastOrder.get(from));
-    if (o && o.status === "awaiting_payment" && o.rzpLinkId) return say(from, orderMsg.rzpWait(o));
     if (o && o.status === "awaiting_payment") return markPaid(from, o, "Said they paid by hand to the UPI ID (typed paid)");
   }
 
@@ -797,9 +518,6 @@ async function handle(msg, name) {
   if (TYPED[t]) return say(from, screen(TYPED[t], cartOf(from)));
   if (GREETINGS.includes(t)) return say(from, screen("main", cartOf(from)));
   // A typed order: "2 prawns ghee roast, 1 neer dosa"
-  // A dish name without a quantity is a search: "crab" → matching dishes with + / −
-  const found = text && searchScreen(text, cartOf(from));
-  if (found) return say(from, found);
   const typedReply = text && typedOrder(cartOf(from), text);
   if (typedReply) return say(from, typedReply);
   // Anything else (address, guest count) is left for staff to read in the chat.
@@ -820,8 +538,6 @@ function payPage(o) {
 http.createServer((req, res) => {
   const url = new URL(req.url, "http://x");
 
-  if (url.pathname === "/health") { res.writeHead(200); return res.end("ok"); }
-
   if (req.method === "GET" && url.pathname === "/webhook") {
     const ok = url.searchParams.get("hub.mode") === "subscribe" && url.searchParams.get("hub.verify_token") === VERIFY_TOKEN;
     res.writeHead(ok ? 200 : 403);
@@ -835,27 +551,6 @@ http.createServer((req, res) => {
     if (![".jpg", ".jpeg", ".png"].includes(ext) || !fs.existsSync(full)) { res.writeHead(404); return res.end(); }
     res.writeHead(200, { "Content-Type": ext === ".png" ? "image/png" : "image/jpeg", "Cache-Control": "public, max-age=86400" });
     return fs.createReadStream(full).pipe(res);
-  }
-
-  if (url.pathname.startsWith("/c/")) { // old "Review My Oota" links: the cart page was removed
-    const wa = botNumber ? `https://wa.me/${botNumber}?text=cart` : "";
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" });
-    return res.end(`<!DOCTYPE html><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><p style="font:17px system-ui;padding:30px;text-align:center">This page is no longer used.<br><br>Go back to WhatsApp and type <b>cart</b> to see your cart.${wa ? `<br><br><a href="${wa}" style="display:inline-block;background:#0a7d4f;color:#fff;padding:14px 26px;border-radius:26px;text-decoration:none">Back to WhatsApp</a>` : ""}</p>`);
-  }
-
-  if (req.method === "POST" && url.pathname === "/razorpay") {
-    if (!razorpayOn) { res.writeHead(404); return res.end(); }
-    let raw = ""; req.on("data", (c) => { raw += c; if (raw.length > 1e6) req.destroy(); });
-    req.on("end", async () => {
-      let code = 500;
-      try { code = await razorpayEvent(raw, String(req.headers["x-razorpay-signature"] || ""), String(req.headers["x-razorpay-event-id"] || "")); }
-      catch (e) { console.error("Razorpay webhook error:", e); }
-      res.writeHead(code); res.end();
-    });
-    return;
-  }
-  if (req.method === "GET" && url.pathname.startsWith("/paid/")) {
-    res.writeHead(200, { "Content-Type": "text/html; charset=utf-8" }); return res.end(paidPage());
   }
 
   if (req.method === "GET" && url.pathname.startsWith("/pay/")) {
@@ -888,11 +583,7 @@ http.createServer((req, res) => {
             const v = change.value || {};
             for (const msg of v.messages || []) {
               const name = (v.contacts || []).find((c) => c.wa_id === msg.from)?.profile?.name;
-              // Timing log: how long WhatsApp took to deliver this message to us, and how long the reply took
-              const lag = msg.timestamp ? Date.now() - Number(msg.timestamp) * 1000 : NaN, t0 = Date.now();
-              console.log(`[time] IN from ${msg.from} ${msg.type}${msg.type === "text" ? ' "' + msg.text.body.slice(0, 20) + '"' : ""}: sent by the customer ${isNaN(lag) ? "?" : Math.round(lag / 1000)} s ago, bot up ${Math.round(process.uptime())} s`);
               await handle(msg, name);
-              console.log(`[time] DONE ${msg.from} in ${Date.now() - t0} ms`);
             }
           }
       } catch (e) { console.error(e); }
@@ -910,17 +601,5 @@ http.createServer((req, res) => {
 <p><b>Your choices:</b> reply on WhatsApp to ask us to delete your order records, and we will.</p></body></html>`);
   }
 
-  res.writeHead(200); res.end("Coastal Vaibhav bot is running");
-}).listen(PORT, () => {
-  console.log(`Listening on ${PORT} (started ${Math.round(process.uptime())} s after launch)`);
-  loadMenu(true).finally(async () => { await findBotNumber().catch(() => {}); syncCatalog(); setupFlows(); subscribeWaba(); ensureReportTemplate(); setProfilePhoto(); });
-  setInterval(() => dailyReportTick().catch((e) => console.error("Daily report:", e.message)), 5 * 60000);
-  // Render's free plan puts the bot to sleep after 15 idle minutes, and waking it makes the first "Hi" slow.
-  // Pinging our own public address every 10 minutes keeps it awake. Not needed on a paid plan (set KEEP_AWAKE=off there; leaving it on does no harm).
-  if (!PUBLIC_URL) console.error("PUBLIC_URL not set: the keep-awake ping is off, so Render may put the bot to sleep.");
-  if (PUBLIC_URL && process.env.KEEP_AWAKE !== "off")
-    setInterval(() => fetch(`${PUBLIC_URL}/health`, { signal: AbortSignal.timeout(10000) })
-      .then((r) => { if (!r.ok) console.error("Keep-awake ping got", r.status); })
-      .catch((e) => console.error("Keep-awake ping failed:", e.message)), 10 * 60000);
-});
-if (process.env.NODE_ENV === "test") global.__bot = { dailyReportTick, sendMissedReports }; // used by the local tests only
+  res.writeHead(200); res.end("Coastal Vaibhava bot is running");
+}).listen(PORT, () => { console.log(`Listening on ${PORT}`); loadMenu(true).finally(() => { syncCatalog(); setupFlows(); }); });

@@ -1,6 +1,6 @@
-// Coastal Vaibhav demo menu. Prices are SAMPLE values for the demo: replace with the real menu.
+// Coastal Vaibhava demo menu. Prices are SAMPLE values for the demo: replace with the real menu.
 // WhatsApp limits: list row title <= 24 chars, row description <= 72 chars, max 10 rows per list.
-const RESTAURANT = "Coastal Vaibhav";
+const RESTAURANT = "Coastal Vaibhava";
 const TAGLINE = "Mangalorean seafood · Vijaya Bank Layout, Bengaluru";
 
 const CATEGORIES = {
@@ -18,7 +18,7 @@ const CATEGORIES = {
     ],
   },
   seafood: {
-    title: "Seafood", emoji: "🐟", back: "main",
+    title: "Seafood", emoji: "🐟", back: "nonveg",
     dishes: [
       ["Prawns Ghee Roast", 380, "Signature Mangalorean ghee roast with prawns"],
       ["Anjal Tawa Fry", 450, "Seer fish slice, masala-marinated, tawa fried"],
@@ -33,7 +33,7 @@ const CATEGORIES = {
     ],
   },
   chicken: {
-    title: "Chicken", emoji: "🍗", back: "main",
+    title: "Chicken", emoji: "🍗", back: "nonveg",
     dishes: [
       ["Chicken Ghee Roast", 300, "Kundapur-style ghee roast, rich and spicy"],
       ["Chicken Sukka", 260, "Dry chicken with roasted coconut masala"],
@@ -46,7 +46,7 @@ const CATEGORIES = {
     ],
   },
   mutton: {
-    title: "Mutton", emoji: "🐐", back: "main",
+    title: "Mutton", emoji: "🐐", back: "nonveg",
     dishes: [
       ["Mutton Ghee Roast", 420, "Slow-cooked mutton in ghee roast masala"],
       ["Mutton Sukka", 380, "Dry mutton with coconut and spices"],
@@ -131,20 +131,12 @@ function screen(id, cart = {}) {
   const [kind, arg, arg2] = id.split(":");
   if (kind === "main" || !kind) {
     const n = cartCount(cart);
-    const head = `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\n`;
-    const tail = (n ? `\n\n🛒 Your cart: ${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)} (type *cart* to see it)` : "") +
-      "\n\n📞 To call us or book a table, type *contact*.";
     return {
-      // The server sends WhatsApp's "View catalog": every dish, veg and non-veg, one cart
-      fullMenu: true,
-      text: head + "Tap *View catalog* for the full menu, veg and non-veg together. Add any dishes with *+* and *−*, then open your cart 🛒 and tap *Send to business* (that sends your cart to us)." +
-        "\n\n🔍 Looking for something? Type its name, e.g. *crab* or *biryani*.\n🥬 Vegetarian? Type *veg* to see only the veg dishes." + tail,
-      // Without the catalog: one list with every section
-      textNoCatalog: head + "Tap *View menu* and pick a section." + tail,
-      list: { button: "View menu", section: "Menu", rows: Object.entries(CATEGORIES).map(([k, c]) => ({ id: k,
-        title: `${c.emoji} ${c.title}`.slice(0, 24), description: c.dishes.slice(0, 3).map((d) => d.name).join(", ").slice(0, 72) }))
-        .concat(n ? [{ id: "cart", title: "🛒 View cart", description: `${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)}` }] : [])
-        .concat([{ id: "contact", title: "📞 Contact / Table", description: "Call us or book a table" }]) },
+      text: `🌊 *Welcome to ${RESTAURANT}!*\n${TAGLINE}\n\nWhat would you like to have today?` +
+        (n ? `\n\n🛒 Your cart: ${n} item${n > 1 ? "s" : ""} · ₹${cartTotal(cart)}` : ""),
+      menuLink: true, // the server follows this with the "Open menu" link to the order page
+      buttons: [{ id: "veg", title: "🥬 Veg" }, { id: "nonveg", title: "🍗 Non-Veg" },
+        n ? { id: "cart", title: "🛒 View cart" } : { id: "contact", title: "📞 Contact / Table" }],
     };
   }
   if (kind === "nonveg") return {
@@ -220,41 +212,6 @@ function screen(id, cart = {}) {
     return addedScreen(cart, d, 1);
   }
   if (kind === "cart") return cartScreen(cart);
-  if (kind === "editcart") return cartScreen(cart); // old "Edit cart" buttons
-  // ➖ / ➕ on a cart card: change that dish, then show it again with ➖ / ➕ so repeated taps stay on it
-  if (kind === "cinc" || kind === "cdec") {
-    const d = findDish(arg); if (!d) return cartScreen(cart);
-    const q = Math.max(0, Math.min(50, (cart[d.id] || 0) + (kind === "cinc" ? 1 : -1)));
-    if (!q) { delete cart[d.id]; return cartScreen(cart, `🗑️ Removed ${d.name}`); }
-    cart[d.id] = q;
-    if (cartItems(cart).length === 1) return cartScreen(cart, `✅ ${d.name}: now *${q}*`);
-    return { text: `✅ *${d.name}*: now *${q}* · ₹${q * d.price}\n\n🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`,
-      buttons: [{ id: `cdec:${d.id}`, title: "➖ One less" }, { id: `cinc:${d.id}`, title: "➕ One more" }, { id: "checkout", title: "✅ Checkout" }] };
-  }
-  // ✏️ Edit quantity: pick a dish in the cart → pick the new quantity (or Remove) → the updated cart
-  if (kind === "edit") {
-    const items = cartItems(cart);
-    if (!items.length) return cartScreen(cart);
-    return { text: "✏️ *Change quantities*\nTap *Choose dish*, then pick the new number (or Remove).",
-      list: { button: "Choose dish", section: "Your cart", rows: items.slice(0, 9).map((x) => ({ id: `editq:${x.d.id}`,
-        title: x.d.name.slice(0, 24), description: `Now ${x.qty} · ₹${x.qty * x.d.price}` }))
-        .concat([{ id: "clear", title: "🗑️ Clear cart", description: "Remove every dish" }]) } };
-  }
-  if (kind === "editq") {
-    const d = findDish(arg); if (!d || !cart[d.id]) return cartScreen(cart);
-    return { text: `✏️ *${d.name}* · ₹${d.price} each\nYou have *${cart[d.id]}*. Tap *Quantity* and pick the new number.`,
-      list: { button: "Quantity", section: d.name.slice(0, 24), rows: [{ id: `setcart:${d.id}:0`, title: "❌ Remove", description: "Take it out of the cart" }]
-        .concat([1, 2, 3, 4, 5, 6, 7, 8, 9].map((n) => ({ id: `setcart:${d.id}:${n}`, title: `${n}${n === cart[d.id] ? " (now)" : ""}`,
-          description: `₹${n * d.price}` }))) } };
-  }
-  if (kind === "setcart") {
-    const d = findDish(arg), n = Math.max(0, Math.min(50, parseInt(arg2, 10) || 0));
-    if (!d) return cartScreen(cart);
-    if (n) cart[d.id] = n; else delete cart[d.id];
-    if (!cartCount(cart)) return cartScreen(cart);
-    const co = screen("checkout", cart); // back to checkout with the new numbers
-    return { ...co, text: (n ? `✏️ ${d.name}: now ${n}` : `🗑️ Removed ${d.name}`) + "\n\n" + co.text };
-  }
   if (kind === "clear") { for (const k of Object.keys(cart)) delete cart[k];
     return { text: "🗑️ Your cart is empty now.", buttons: [{ id: "main", title: "🏠 Main menu" }] }; }
   if (kind === "checkout") {
@@ -264,8 +221,7 @@ function screen(id, cart = {}) {
     return {
       text: (gone.length ? `😔 Removed (not available now): ${gone.join(", ")}\n\n` : "") +
         `🧾 *Your order*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}\n\nHow would you like it?` +
-        (canDeliver(cart) ? "" : `\n_(Delivery is for orders of ₹${MIN_DELIVERY} or more.)_`) +
-        "\n\n✏️ Change quantities: type *edit*\n➕ More dishes: type *menu*\n🗑️ Start over: type *clear*",
+        (canDeliver(cart) ? "" : `\n_(Delivery is for orders of ₹${MIN_DELIVERY} or more.)_`),
       buttons: [{ id: "done:cart:dine", title: "🍽️ Dine-in" }, { id: "done:cart:take", title: "🥡 Takeaway" }, { id: "done:cart:deliv", title: "🛵 Delivery" }],
     };
   }
@@ -340,13 +296,12 @@ function addedScreen(cart, d, n) {
     buttons: [{ id: "checkout", title: "✅ Checkout" }, { id: "cart", title: "🛒 View cart" }, { id: key, title: "🔄 Show dishes" }],
   };
 }
-// The cart: Add Dish (back to the catalog), Checkout, Clear cart.
 function cartScreen(cart, head) {
   const n = cartCount(cart);
   if (!n) return { text: "🛒 Your cart is empty. Pick a dish to add it.", buttons: [{ id: "main", title: "🏠 Main menu" }] };
   return {
     text: (head ? head + "\n\n" : "") + `🛒 *Your cart*\n${cartLines(cart)}\n\n${totalLines(cartTotal(cart))}`,
-    buttons: [{ id: "main", title: "➕ Add Dish" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
+    buttons: [{ id: "main", title: "➕ Add more dishes" }, { id: "checkout", title: "✅ Checkout" }, { id: "clear", title: "🗑️ Clear cart" }],
   };
 }
 
@@ -434,28 +389,6 @@ function typedOrder(cart, text) {
   if (!added.length) return { text: notes.join("\n") + `\n\nType like this: *2 prawns ghee roast, 1 neer dosa*`, buttons: [{ id: "main", title: "🏠 Main menu" }, ...(cartCount(cart) ? [{ id: "cart", title: "🛒 View cart" }] : [])] };
   return cartScreen(cart, `✅ Added ${added.join(", ")}${note}`);
 }
-// Typed search: "crab", "fish fry", "biryani" → the matching dishes, ready to add with + / −.
-// A typed quantity ("2 crab sukka") is still a typed order instead.
-function searchDishes(text) {
-  const q = norm(String(text || "")).replace(/\b(search|find|show|me|any|do you have|have|the)\b/g, " ").replace(/\s+/g, " ").trim();
-  const words = q.split(" ").filter((w) => w.length >= 3);
-  if (!words.length || words.length > 4) return [];
-  const hit = (str) => { const dw = norm(str).split(" "); return words.every((w) => dw.some((x) => x.startsWith(w) || (w.startsWith(x) && x.length >= 4))); };
-  const byName = allDishes().filter((d) => hit(d.name));
-  return (byName.length ? byName : allDishes().filter((d) => hit(`${d.name} ${d.desc}`))).slice(0, 10);
-}
-function searchScreen(text, cart = {}) {
-  if (/[\d,;+&]/.test(text)) return null;
-  const found = searchDishes(text); if (!found.length) return null;
-  const label = text.trim().slice(0, 30);
-  return {
-    cards: { key: "search", title: `🔍 ${label}`, dishes: found, back: "main",
-      text: `🔍 *${found.length} dish${found.length > 1 ? "es" : ""} for "${label}"*\nSwipe 👉 and tap *Add to cart*.` },
-    text: `🔍 *${found.length} dish${found.length > 1 ? "es" : ""} for "${label}"*\n\nTap *View dishes* and pick one.`,
-    list: { button: "View dishes", rows: found.map((d) => ({ id: `dish:${d.id}`, title: d.name.slice(0, 24),
-      description: (d.available ? `₹${d.price} · ${d.desc}` : `${NA} · ₹${d.price}`).slice(0, 72) })) },
-  };
-}
 const ORDER_TIP = "\n\n✍️ Want several dishes at once? Just type them, e.g. *2 prawns ghee roast, 1 neer dosa*";
 
 const catKeyOf = (cat) => Object.keys(CATEGORIES).find((k) => CATEGORIES[k] === cat);
@@ -497,7 +430,6 @@ function newOrder(cart, modeKey, from, name) {
   const sub = o.price, off = discountFor(sub);
   if (off) { o.subtotal = sub; o.discount = off; o.price = sub - off;
     o.lines += `\nSubtotal ₹${sub} · Discount −₹${off}`; o.dish += ` (discount −₹${off})`; }
-  o.items = { ...cart }; // kept so the cart can come back if the order is called off before paying
   for (const k of Object.keys(cart)) delete cart[k];
   return o;
 }
@@ -509,38 +441,28 @@ const orderMsg = {
     `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nTap *Pay ₹${o.price} via UPI* below to pay in GPay, PhonePe or Paytm.\n\nPaying by hand to UPI ID *${upiId}* (${payee})? Type *paid* here after paying.`,
   afterPay: (o) => ({
     text: `Done paying ₹${o.price} for order #${o.id}? Tap *✅ I've paid* and the restaurant will check it.`,
-    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }],
+    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
   }),
   pay: (o, upiId, payee) => ({
     text: `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nPay from any UPI app (GPay, PhonePe, Paytm) to:\nUPI ID: *${upiId}*\nName: ${payee}\n\nAfter paying, tap *✅ I've paid*.`,
-    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }],
+    buttons: [{ id: `paid:${o.id}`, title: "✅ I've paid" }, { id: `cancel:${o.id}`, title: "❌ Cancel order" }],
   }),
-  payOnline: (o) =>
-    `💳 *Order #${o.id}* · ${o.mode}\n${o.lines || o.dish}\n\n*Amount: ₹${o.price}*\n\nTap *Pay ₹${o.price}* below to pay with UPI (GPay, PhonePe, Paytm), card or net banking. Your order goes through automatically once the payment is done.\n\n⏳ The link works for 20 minutes.`,
-  rzpWait: (o) => ({ text: `No need to tell us. Once you pay with the *Pay ₹${o.price}* button for order #${o.id}, it's confirmed here automatically.` }),
-  waiting: (o) => ({ text: o.rzpPaid ? `🙏 Thank you! Order #${o.id} has gone to the restaurant. You'll get a confirmation here in a few minutes.` : `🙏 Thank you! Your payment for order #${o.id} is being checked by the restaurant. You'll get a confirmation here in a few minutes.` }),
+  waiting: (o) => ({ text: `🙏 Thank you! Your payment for order #${o.id} is being checked by the restaurant. You'll get a confirmation here in a few minutes.` }),
   location: (o) => ({
     text: `🛵 *Delivery for order #${o.id}*\n\nTap *Send location* below and pick your delivery spot on the map (or share your current location).`,
     locationRequest: true,
   }),
   confirmAddress: (o) => ({
-    text: `📍 *Delivery address*\n${o.address || "(no street address found for this pin)"}` + (o.location ? `\n\n🗺️ ${o.location}` : "") + `\n\nIs this address correct?`,
+    text: `📍 *Delivery address*\n${o.address || "(no street address found for this pin)"}\n\n🗺️ ${o.location}\n\nIs this address correct?`,
     buttons: [{ id: `addr_ok:${o.id}`, title: "✅ Confirm" }, { id: `addr_edit:${o.id}`, title: "✏️ Update address" }],
   }),
-  // Delivery area check (pin farther than the delivery radius)
-  tooFar: (o, km, maxKm) => ({
-    text: `😔 Sorry, that location is about *${km.toFixed(1)} km* away. We deliver within *${maxKm} km* of the restaurant.\n\nYou can send a different location, pick it up yourself (Takeaway), or cancel.`,
-    buttons: [{ id: `relocate:${o.id}`, title: "📍 Other location" }, { id: `totake:${o.id}`, title: "🥡 Takeaway" }, { id: `farcancel:${o.id}`, title: "❌ Cancel" }],
-  }),
-  farCancelled: (o, maxKm) => ({ text: `❌ Order #${o.id} is cancelled, as your location is outside our ${maxKm} km delivery area.\n\nSend *Hi* any time to order again.` }),
   typeAddress: (o) => ({
-    text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.\n(To share a map pin instead, type *location*.)` +
+    text: `✏️ Please type your full delivery address: house/flat no., street, area and a landmark.` +
       (o.address ? `\n\nCurrent: ${o.address}` : ""),
   }),
   owner: (o) => ({
-    text: (o.test ? "🧪 *TEST ORDER: no real money was paid*\n" : "") + `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.lines || o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
-      (o.typedAddr ? `\n📍 ${o.address}\n⚠️ Address typed by the customer (no map pin, distance not checked)` :
-       o.location ? `\n📍 ${o.km ? o.km + " km away · " : ""}${o.address ? o.address + "\n" : ""}${o.location}` : "") + (o.rzpPaid ? `\n\n✅ Paid online. Accept to start cooking, or reject (refund by hand).` : `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`),
+    text: `🔔 *New order #${o.id}*\n👤 ${o.name || "Customer"} (+${o.from})\n🍽️ ${o.lines || o.dish}\n📦 ${o.mode}\n💰 ₹${o.price}` + (o.payVia ? `\n💳 ${o.payVia}` : "") +
+      (o.location ? `\n📍 ${o.address ? o.address + "\n" : ""}${o.location}` : "") + `\n\nThe customer says they've paid. Check your UPI app for ₹${o.price}, then accept or reject.`,
     buttons: [{ id: `accept:${o.id}`, title: "✅ Accept" }, { id: `reject:${o.id}`, title: "❌ Reject" }],
   }),
   confirmed: (o) => ({
@@ -553,15 +475,9 @@ const orderMsg = {
     text: `⚠️ We couldn't confirm the payment for order #${o.id}. If money was deducted, please reply here with the UTR number and our team will check.`,
     buttons: [{ id: "main", title: "🏠 Main menu" }],
   }),
-  // After paying: the order and the amount, and that the restaurant will confirm (one message, no buttons).
-  placedNow: (o) => ({
-    text: (o.test ? "🧪 *TEST ORDER* (test payment, no real money)\n" : "") + `✅ *Order #${o.id} placed*\n${o.lines || o.dish}\n\n*Paid: ₹${o.price}* · ${o.mode}\n\n` +
-      (o.rzpPaid ? "🙏 Thank you! It has gone to the restaurant. You'll get a confirmation here in a few minutes."
-                 : "🙏 Thank you! The restaurant is checking your payment. You'll get a confirmation here in a few minutes."),
-  }),
-  // (no longer used) 20-second window after paying
+  // 20-second window after paying: the order waits before it reaches the kitchen.
   placed: (o, secs) => ({
-    text: (o.test ? "🧪 *TEST ORDER* (test payment, no real money)\n" : "") + `✅ *Order #${o.id} placed*\n${o.lines || o.dish}\n\n*Paid: ₹${o.price}* · ${o.mode}\n\n⏳ Changed your mind? Tap *Cancel* within ${secs} seconds.`,
+    text: `✅ *Order #${o.id} placed*\n${o.lines || o.dish}\n\n*Paid: ₹${o.price}* · ${o.mode}\n\n⏳ Changed your mind? Tap *Cancel* within ${secs} seconds.`,
     buttons: [{ id: `undo:${o.id}`, title: "❌ Cancel order" }],
   }),
   undone: (o) => ({ text: `Order #${o.id} cancelled. Your ₹${o.price} will be refunded to your UPI by the restaurant shortly.`,
@@ -571,4 +487,4 @@ const orderMsg = {
   cancelled: (o) => ({ text: `Order #${o.id} cancelled.`, buttons: [{ id: "main", title: "🏠 Main menu" }] }),
 };
 
-if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, todayIST, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen, UNDO_SECS, orderId, searchScreen, searchDishes };
+if (typeof module !== "undefined") module.exports = { screen, RESTAURANT, newOrder, orderMsg, CATEGORIES, mapsLink, findDish, allDishes, photoFor, NA, MIN_DELIVERY, canDeliver, cartTotal, DISCOUNT, discountName, discountFor, todayIST, flowJson, flowData, fromFlow, FLOW_SCREEN, HOURS, isOpen, closedScreen, fmtTime, typedOrder, parseOrder, cartScreen, UNDO_SECS, orderId };
