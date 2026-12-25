@@ -214,7 +214,7 @@ This needs the latest `apps-script.gs` deployed as a **New version** (see Step 2
 5. Orders waiting for the owner are kept in memory, so a server restart drops orders that weren't accepted yet (accepted ones are safe in the sheet). For daily use, keep the server always on.
 6. The owner gets orders through the 24-hour rule above. For a fully reliable owner alert, create an approved WhatsApp message template for it (Meta > WhatsApp Manager > Message templates) and I can switch the bot to use it.
 
-**Cost:** replies to customers who message first are free service conversations on the Cloud API.
+**Cost:** since 1 October 2026, [Meta charges for the bot's replies](https://developers.facebook.com/documentation/business-messaging/whatsapp/pricing). Each business number gets 1,000 free replies a month; after that each delivered message is charged (reported India rate: ₹0.115 before GST). One order uses roughly 9 to 12 messages, so the free ones cover about 80 to 110 orders a month, and later orders cost roughly ₹1 to ₹1.50 each before GST (estimates). Add a card in [WhatsApp Manager](https://business.facebook.com/wa/manage/home): without a payment method, the bot stops replying when the free messages run out. Template messages, such as the daily report notice, are priced separately.
 
 ---
 
