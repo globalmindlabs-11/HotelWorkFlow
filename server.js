@@ -785,6 +785,7 @@ http.createServer((req, res) => {
         for (const entry of body.entry || [])
           for (const change of entry.changes || []) {
             const v = change.value || {};
+            if (v.metadata && v.metadata.phone_number_id !== String(PHONE_NUMBER_ID).trim()) continue; // another number on the same account (e.g. Meta's test number)
             for (const msg of v.messages || []) {
               const name = (v.contacts || []).find((c) => c.wa_id === msg.from)?.profile?.name;
               // Timing log: how long WhatsApp took to deliver this message to us, and how long the reply took
